@@ -1,0 +1,115 @@
+name: Build Android Debug APK (Tauri v2 + Rust + Lua 5.5)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-android-debug-apk:
+    name: Compilar APK Debug (Tauri v2 + Rust WASM + Lua 5.5)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código del repositorio (LuisAlejandro544/Poly)
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22 y caché de npm
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependencias Node (React, Three.js, wasmoon Lua 5.5, Tauri CLI v2)
+        run: npm ci || npm install
+
+      - name: Configurar JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Rust 1.100.1 con targets WASM y Android NDK
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: |
+            wasm32-unknown-unknown
+            aarch64-linux-android
+            armv7-linux-androideabi
+            i686-linux-android
+            x86_64-linux-android
+
+      - name: Caché de dependencias y compilación Rust (rust-engine + src-tauri)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            rust-engine
+            src-tauri
+
+      - name: Instalar wasm-pack (precompilado)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Compilar núcleo físico Rust WebAssembly (rust-engine -> src/wasm/pkg)
+        working-directory: rust-engine
+        run: wasm-pack build --target web --out-dir ../src/wasm/pkg
+
+      - name: Verificar scripts Lua 5.5 (wasmoon) y tipos TypeScript
+        run: |
+          npm run lint
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            import Lua from 'wasmoon';
+            const mod = await Lua.load();
+            const state = mod.createState();
+            await state.doString(fs.readFileSync('public/scripts/weapons.lua', 'utf8'));
+            await state.doString(fs.readFileSync('public/scripts/match_rules.lua', 'utf8'));
+            console.log('Lua runtime:', state.global.get('_VERSION'), 'AK-47 DPS:', state.global.get('get_weapon_dps')('ak47'));
+            state.global.close();
+          "
+
+      - name: Configurar Gradle y caché de compilación Android
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configurar Android SDK y NDK desde el runner
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "ANDROID_SDK_ROOT no encontrado en el entorno"
+            exit 1
+          fi
+          NDK_DIR=$(ls -1 "$SDK_ROOT/ndk" | sort -V | tail -n 1)
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_ROOT/ndk/$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK: $SDK_ROOT/ndk/$NDK_DIR"
+
+      - name: Inicializar proyecto Android de Tauri v2 e inyectar permisos APK
+        run: |
+          if [ ! -d "src-tauri/gen/android" ]; then
+            npx tauri android init --ci --skip-targets-install
+          fi
+          node scripts/configure-android-manifest.mjs
+
+      - name: Compilar APK Debug con Tauri v2
+        run: npx tauri android build --debug --apk --ci
+
+      - name: Listar APKs Debug generados
+        run: find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk"
+
+      - name: Subir artefacto APK Debug
+        uses: actions/upload-artifact@v4
+        with:
+          name: metropolitano-android-debug-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14

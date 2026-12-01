@@ -7,6 +7,7 @@
 
 import Lua, { type LuaEngine } from 'wasmoon';
 import luaWasmUrl from 'wasmoon/dist/glue.wasm?url';
+import { getActiveAlphaRawOverrides } from '../game/alphaRawUpdater';
 
 export type WeaponId = 'ak47' | 'glock18';
 
@@ -47,14 +48,19 @@ export interface MatchRulesSpec {
   botAccuracy: number;
 }
 
+export type LuaSourceMode = 'bundled' | 'alpha-raw' | 'alpha-fallback';
+
 export interface LuaRuntimeState {
   luaVersion: string;
+  sourceMode: LuaSourceMode;
+  alphaWarning: string | null;
   weapons: Record<WeaponId, WeaponSpec>;
   matchRules: MatchRulesSpec;
   weaponsSource: string;
   rulesSource: string;
   computeMatchRating: (kills: number, deaths: number, headshots: number) => number;
   applyLiveLuaPatch: (weaponsCode: string, rulesCode: string) => Promise<void>;
+  reloadBundledLua: () => Promise<{ weaponsSource: string; rulesSource: string }>;
   dispose: () => void;
 }
 
@@ -107,11 +113,7 @@ const DEFAULT_WEAPONS_FALLBACK: Record<WeaponId, WeaponSpec> = {
   },
 };
 
-export async function initLuaRuntime(): Promise<LuaRuntimeState> {
-  const luaModule = await Lua.load({ wasmFile: luaWasmUrl });
-  const lua: LuaEngine = luaModule.createState();
-  const luaVersion = String(lua.global.get('_VERSION') ?? 'Lua 5.5');
-
+async function fetchBundledLuaSources(): Promise<{ weaponsSource: string; rulesSource: string }> {
   const [weaponsRes, rulesRes] = await Promise.all([
     fetch('/scripts/weapons.lua'),
     fetch('/scripts/match_rules.lua'),
@@ -119,9 +121,17 @@ export async function initLuaRuntime(): Promise<LuaRuntimeState> {
   if (!weaponsRes.ok || !rulesRes.ok) {
     throw new Error('No se pudieron cargar los scripts Lua desde /scripts/.');
   }
+  const [weaponsSource, rulesSource] = await Promise.all([weaponsRes.text(), rulesRes.text()]);
+  return { weaponsSource, rulesSource };
+}
 
-  const weaponsSource = await weaponsRes.text();
-  const rulesSource = await rulesRes.text();
+export async function initLuaRuntime(): Promise<LuaRuntimeState> {
+  const luaModule = await Lua.load({ wasmFile: luaWasmUrl });
+  const lua: LuaEngine = luaModule.createState();
+  const luaVersion = String(lua.global.get('_VERSION') ?? 'Lua 5.5');
+
+  const bundled = await fetchBundledLuaSources();
+  const alphaOverrides = getActiveAlphaRawOverrides();
 
   const evaluateScripts = async (wCode: string, rCode: string) => {
     await lua.doString(wCode);
@@ -143,14 +153,34 @@ export async function initLuaRuntime(): Promise<LuaRuntimeState> {
     };
   };
 
-  let parsed = await evaluateScripts(weaponsSource, rulesSource);
+  let activeWeaponsSource = alphaOverrides?.weaponsLua ?? bundled.weaponsSource;
+  let activeRulesSource = alphaOverrides?.rulesLua ?? bundled.rulesSource;
+  let sourceMode: LuaSourceMode = alphaOverrides ? 'alpha-raw' : 'bundled';
+  let alphaWarning: string | null = null;
+
+  let parsed: { weapons: Record<WeaponId, WeaponSpec>; matchRules: MatchRulesSpec };
+  try {
+    parsed = await evaluateScripts(activeWeaponsSource, activeRulesSource);
+  } catch (err) {
+    if (alphaOverrides) {
+      alphaWarning = `El script Alpha Raw falló (${err instanceof Error ? err.message : String(err)}); se restauró la copia local.`;
+      sourceMode = 'alpha-fallback';
+      activeWeaponsSource = bundled.weaponsSource;
+      activeRulesSource = bundled.rulesSource;
+      parsed = await evaluateScripts(activeWeaponsSource, activeRulesSource);
+    } else {
+      throw err;
+    }
+  }
 
   const state: LuaRuntimeState = {
     luaVersion,
+    sourceMode,
+    alphaWarning,
     weapons: parsed.weapons,
     matchRules: parsed.matchRules,
-    weaponsSource,
-    rulesSource,
+    weaponsSource: activeWeaponsSource,
+    rulesSource: activeRulesSource,
     computeMatchRating: (kills: number, deaths: number, headshots: number) => {
       const fn = lua.global.get('compute_match_rating') as
         | ((k: number, d: number, h: number) => number)
@@ -163,6 +193,18 @@ export async function initLuaRuntime(): Promise<LuaRuntimeState> {
       state.matchRules = parsed.matchRules;
       state.weaponsSource = wCode;
       state.rulesSource = rCode;
+      state.alphaWarning = null;
+    },
+    reloadBundledLua: async () => {
+      const freshBundled = await fetchBundledLuaSources();
+      parsed = await evaluateScripts(freshBundled.weaponsSource, freshBundled.rulesSource);
+      state.weapons = parsed.weapons;
+      state.matchRules = parsed.matchRules;
+      state.weaponsSource = freshBundled.weaponsSource;
+      state.rulesSource = freshBundled.rulesSource;
+      state.sourceMode = 'bundled';
+      state.alphaWarning = null;
+      return freshBundled;
     },
     dispose: () => {
       lua.global.close();

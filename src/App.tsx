@@ -1,7 +1,7 @@
 /**
  * Componente raíz del juego "Metropolitano: Operación Táctica 3D".
  * Orquesta el ciclo de vida estable del motor Three.js/WebGL en un contenedor aislado,
- * la inicialización de Rust WebAssembly, Lua 5.4 y modelos Blender .glb,
+ * la inicialización de Rust WebAssembly, Lua 5.5 y modelos Blender .glb,
  * y las distintas pantallas del motor (Título, Carga, Armería, Ajustes, Combate, Pausa y Resultado).
  */
 
@@ -316,6 +316,8 @@ export default function App() {
           settings={settings}
           weaponsLua={luaRuntime?.weaponsSource ?? ''}
           rulesLua={luaRuntime?.rulesSource ?? ''}
+          luaSourceMode={luaRuntime?.sourceMode ?? 'bundled'}
+          alphaWarning={luaRuntime?.alphaWarning ?? null}
           onUpdateSettings={handleUpdateSettings}
           onApplyLua={async (wCode, rCode) => {
             try {
@@ -324,6 +326,13 @@ export default function App() {
             } catch (e) {
               return e instanceof Error ? e.message : String(e);
             }
+          }}
+          onApplyAlphaColliders={(collidersJson) => {
+            engineRef.current?.updateCollidersFromJson(collidersJson);
+          }}
+          onRestoreBundledLua={async () => {
+            if (!luaRuntime) return null;
+            return await luaRuntime.reloadBundledLua();
           }}
           onBack={() => engineRef.current?.setScreenState('title')}
         />

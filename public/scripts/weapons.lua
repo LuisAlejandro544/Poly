@@ -3,6 +3,8 @@
 -- Cargado y ejecutado en tiempo real por el motor Lua 5.5 WebAssembly (wasmoon)
 -- ============================================================================
 
+global math, string, table
+
 global WEAPONS = {
   ak47 = {
     id = "ak47",

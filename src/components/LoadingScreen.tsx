@@ -1,6 +1,6 @@
 /**
  * Pantalla de carga táctica del motor.
- * Muestra el progreso real de carga de Rust WebAssembly, Lua 5.4 VM y modelos Blender .glb.
+ * Muestra el progreso real de carga de Rust WebAssembly, Lua 5.5 VM y modelos Blender .glb.
  */
 
 import React from 'react';

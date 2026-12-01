@@ -1,6 +1,6 @@
 {
   "name": "Metropolitano: Operación Táctica 3D",
-  "description": "Juego de disparos táctico 3D en primera persona en el navegador impulsado por Rust WebAssembly, Lua 5.4, Three.js y modelos Blender GLB.",
+  "description": "Juego de disparos táctico 3D en primera persona en el navegador impulsado por Rust WebAssembly, Lua 5.5, Three.js y modelos Blender GLB.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

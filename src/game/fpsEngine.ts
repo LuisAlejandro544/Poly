@@ -36,6 +36,12 @@ import type {
   WeaponAmmoState,
 } from './types';
 import { soundEngine } from '../audio/soundEngine';
+import { getActiveAlphaRawOverrides } from './alphaRawUpdater';
+import {
+  acquireCombatDisplayLock,
+  releaseCombatDisplayLock,
+  triggerTacticalVibration,
+} from './mobileDeviceBridge';
 
 // Objetos scratch pre-asignados para cero recolección de basura (Zero-GC) en el bucle de render
 const _vecA = new THREE.Vector3();
@@ -402,9 +408,47 @@ export class FpsEngine {
       rules.botAccuracy,
       rules.respawnDelay
     );
-    this.world.clear_colliders();
-    for (const c of collidersData) {
-      this.world.add_collider(c.minX, c.minY, c.minZ, c.maxX, c.maxY, c.maxZ);
+    const activeColliders = this.resolveInitialColliders();
+    this.applyCollidersToEngine(activeColliders);
+  }
+
+  private resolveInitialColliders(): ColliderBox[] {
+    const overrides = getActiveAlphaRawOverrides();
+    if (overrides?.collidersJson) {
+      try {
+        const parsed = JSON.parse(overrides.collidersJson) as ColliderBox[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      } catch {
+        // Usar colisionadores empaquetados si el JSON experimental es inválido
+      }
+    }
+    return collidersData as ColliderBox[];
+  }
+
+  private applyCollidersToEngine(colliders: ColliderBox[]) {
+    if (this.world) {
+      this.world.clear_colliders();
+      for (const c of colliders) {
+        this.world.add_collider(c.minX, c.minY, c.minZ, c.maxX, c.maxY, c.maxZ);
+      }
+    }
+    this.aiManager = new TacticalAiManager(colliders);
+  }
+
+  public updateCollidersFromJson(collidersJson: string | null) {
+    if (!collidersJson) {
+      this.applyCollidersToEngine(collidersData as ColliderBox[]);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(collidersJson) as ColliderBox[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        this.applyCollidersToEngine(parsed);
+      }
+    } catch {
+      this.applyCollidersToEngine(collidersData as ColliderBox[]);
     }
   }
 
@@ -632,7 +676,10 @@ export class FpsEngine {
     this.weaponAnchor.visible = next === 'playing' || next === 'paused';
     this.armoryRig.visible = next === 'armory';
 
-    if (next !== 'playing') {
+    if (next === 'playing') {
+      void acquireCombatDisplayLock();
+    } else {
+      void releaseCombatDisplayLock();
       this.keys.clear();
       this.mouseFireDown = false;
       this.mouseAdsDown = false;
@@ -1235,6 +1282,7 @@ export class FpsEngine {
       soundEngine.playHitmarker(isHead);
 
       if (killedBotId > 0) {
+        triggerTacticalVibration(isHead ? [18, 22, 32] : 20);
         const killedBot = this.aiManager.bots.find((b) => b.id === killedBotId);
         if (killedBot) {
           killedBot.respawnTimer = this.luaRuntime.matchRules.respawnDelay;
@@ -1341,6 +1389,7 @@ export class FpsEngine {
       this.playerHp = Math.max(0, this.playerHp - dmgEv.damage);
       this.damageFlash = 0.9;
       soundEngine.playPlayerHurt();
+      triggerTacticalVibration(32);
 
       if (this.playerHp <= 0) {
         this.playerHp = 0;
@@ -1580,6 +1629,7 @@ export class FpsEngine {
 
   public dispose() {
     this.destroyed = true;
+    void releaseCombatDisplayLock();
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     this.cleanupListeners();

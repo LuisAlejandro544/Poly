@@ -2,6 +2,8 @@
 -- Script Lua 5.5: Reglas de partida e IA de escuadrones para "Metropolitano"
 -- ============================================================================
 
+global math, string, table
+
 global MATCH_RULES = {
   mapName = "Metropolitano",
   mapSubtitle = "Zona Cero · Asalto Urbano",
