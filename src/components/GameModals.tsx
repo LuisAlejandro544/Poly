@@ -1,5 +1,5 @@
 /**
- * Modales de Pausa y Fin de Partida (Victoria / Derrota) con diseño de motor táctico.
+ * Modales de Pausa y Fin de Partida (Victoria / Derrota) adaptados a móvil horizontal.
  */
 
 import React from 'react';
@@ -16,12 +16,12 @@ interface PauseModalProps {
 
 export const PauseModal: React.FC<PauseModalProps> = ({ onResume, onRestart, onMainMenu }) => (
   <div
-    className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/70"
+    className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-black/70 overflow-y-auto"
     role="dialog"
     aria-modal="true"
     aria-labelledby="pause-title"
   >
-    <div className="engine-panel max-w-sm w-full p-6 text-center">
+    <div className="engine-panel max-w-sm w-full p-5 sm:p-6 text-center my-auto max-h-[92vh] overflow-y-auto">
       <div className="text-xs font-bold text-amber-400 uppercase tracking-widest">
         Simulación en Pausa
       </div>
@@ -29,7 +29,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({ onResume, onRestart, onM
         MENÚ DE PAUSA
       </h2>
 
-      <div className="flex flex-col gap-3 mt-6">
+      <div className="flex flex-col gap-2.5 mt-5">
         <button
           type="button"
           onClick={() => {
@@ -48,7 +48,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({ onResume, onRestart, onM
             soundEngine.playUiClick(false);
             onRestart();
           }}
-          className="engine-btn w-full py-3 px-4 flex items-center justify-center gap-2 font-display text-lg font-bold text-slate-100 cursor-pointer"
+          className="engine-btn w-full py-2.5 px-4 flex items-center justify-center gap-2 font-display text-lg font-bold text-slate-100 cursor-pointer"
         >
           <RotateCcw className="w-4 h-4 text-sky-400" />
           <span>REINICIAR PARTIDA</span>
@@ -60,7 +60,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({ onResume, onRestart, onM
             soundEngine.playUiClick(false);
             onMainMenu();
           }}
-          className="engine-btn w-full py-3 px-4 flex items-center justify-center gap-2 font-display text-lg font-bold text-slate-300 cursor-pointer"
+          className="engine-btn w-full py-2.5 px-4 flex items-center justify-center gap-2 font-display text-lg font-bold text-slate-300 cursor-pointer"
         >
           <Home className="w-4 h-4" />
           <span>SALIR AL MENÚ</span>
@@ -82,25 +82,25 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-black/75"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4 bg-black/75 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="match-end-title"
     >
-      <div className="engine-panel max-w-md w-full p-6">
-        <div className="flex items-center gap-3 border-b border-white/10 pb-4">
+      <div className="engine-panel max-w-xl w-full p-4 sm:p-5 my-auto max-h-[94vh] overflow-y-auto">
+        <div className="flex items-center gap-3 border-b border-white/10 pb-2.5">
           {victory ? (
-            <Trophy className="w-8 h-8 text-amber-400 shrink-0" />
+            <Trophy className="w-6 h-6 text-amber-400 shrink-0" />
           ) : (
-            <ShieldAlert className="w-8 h-8 text-red-400 shrink-0" />
+            <ShieldAlert className="w-6 h-6 text-red-400 shrink-0" />
           )}
           <div>
-            <div className="text-xs font-bold uppercase tracking-widest text-slate-400">
+            <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
               Metropolitano · Resultado Final
             </div>
             <h2
               id="match-end-title"
-              className={`font-display text-3xl font-extrabold leading-none mt-0.5 ${
+              className={`font-display text-2xl sm:text-3xl font-extrabold leading-none mt-0.5 ${
                 victory ? 'text-amber-400' : 'text-red-400'
               }`}
             >
@@ -109,33 +109,33 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
           </div>
         </div>
 
-        <div className="flex items-center justify-between my-4 bg-slate-900/80 px-4 py-2.5 border border-white/10">
-          <span className="font-mono-tabular text-sky-400 font-bold">
+        <div className="flex items-center justify-between my-2.5 bg-slate-900/80 px-4 py-1.5 border border-white/10">
+          <span className="font-mono-tabular text-sky-400 font-bold text-sm">
             ALIADOS {hud.alliedScore}
           </span>
           <span className="font-mono-tabular text-xs text-slate-400">
             {formatMatchClock(hud.matchTime)}
           </span>
-          <span className="font-mono-tabular text-red-400 font-bold">
+          <span className="font-mono-tabular text-red-400 font-bold text-sm">
             HOSTILES {hud.hostileScore}
           </span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 text-sm">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
           <MetricTile label="Eliminaciones" value={`${hud.kills}`} />
           <MetricTile label="Bajas Sufridas" value={`${hud.deaths}`} />
           <MetricTile label="Precisión" value={`${accuracy}%`} />
-          <MetricTile label="Tiros a la Cabeza" value={`${hud.headshots}`} />
+          <MetricTile label="Cabeza" value={`${hud.headshots}`} />
         </div>
 
-        <div className="mt-4 flex items-center justify-between text-xs border-t border-white/10 pt-3">
+        <div className="mt-2.5 flex items-center justify-between text-xs border-t border-white/10 pt-2">
           <span className="text-slate-400">Puntuación calculada en Lua 5.5</span>
           <span className="font-mono-tabular font-bold text-amber-300 text-base">
             {hud.matchRating} PTS
           </span>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 mt-5">
+        <div className="flex flex-col sm:flex-row gap-2.5 mt-3">
           <button
             type="button"
             data-start="true"
@@ -143,7 +143,7 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
               soundEngine.playUiClick(true);
               onPlayAgain();
             }}
-            className="engine-btn-primary flex-1 py-3 px-4 font-display text-xl font-extrabold cursor-pointer"
+            className="engine-btn-primary flex-1 py-2 px-4 font-display text-lg font-extrabold cursor-pointer"
           >
             JUGAR DE NUEVO
           </button>
@@ -153,7 +153,7 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
               soundEngine.playUiClick(false);
               onMainMenu();
             }}
-            className="engine-btn py-3 px-4 font-display text-lg font-bold text-slate-200 cursor-pointer"
+            className="engine-btn py-2 px-4 font-display text-base font-bold text-slate-200 cursor-pointer"
           >
             MENÚ PRINCIPAL
           </button>
@@ -164,8 +164,8 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
 };
 
 const MetricTile: React.FC<{ label: string; value: string }> = ({ label, value }) => (
-  <div className="bg-slate-900/70 border border-white/10 px-3 py-2">
-    <div className="text-[11px] text-slate-400 uppercase">{label}</div>
-    <div className="font-mono-tabular text-xl font-bold text-slate-100 mt-0.5">{value}</div>
+  <div className="bg-slate-900/70 border border-white/10 px-3 py-1.5">
+    <div className="text-[10px] text-slate-400 uppercase">{label}</div>
+    <div className="font-mono-tabular text-lg font-bold text-slate-100 mt-0.5">{value}</div>
   </div>
 );

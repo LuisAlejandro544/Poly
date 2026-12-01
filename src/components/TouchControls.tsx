@@ -1,14 +1,14 @@
 /**
- * Controles táctiles fluidos optimizados para formato horizontal (Landscape).
+ * Controles táctiles ergonómicos optimizados para móvil horizontal (Landscape).
  * Utiliza seguimiento independiente por pointerId para multitáctil real:
- * - Joystick analógico izquierdo con sprint automático al empujar al borde.
+ * - Joystick analógico amplio en la esquina inferior izquierda (esprinta al empujar al borde).
  * - Superficie derecha fluida de apuntado por arrastre.
- * - Botón de disparo que permite seguir moviendo la mira mientras disparas.
- * - Botones ergonómicos de Apuntar (ADS), Recargar, Saltar y Cambio de Arma.
+ * - Botón principal FUEGO de gran tamaño en esquina inferior derecha con seguimiento de mira.
+ * - Botones táctiles grandes y espaciados (ADS, Recargar, Saltar y Cambio de Arma).
  */
 
 import React, { useRef, useState } from 'react';
-import { Crosshair, Flame, RotateCw, ArrowUp } from 'lucide-react';
+import { Crosshair, Flame, RotateCw, ArrowUp, RefreshCw } from 'lucide-react';
 import type { VirtualInputState } from '../game/types';
 import type { WeaponId } from '../lua/luaRuntime';
 import { getNextWeaponId } from '../game/rules';
@@ -36,7 +36,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const firePointerId = useRef<number | null>(null);
   const fireLast = useRef({ x: 0, y: 0 });
 
-  const MAX_JOY_RADIUS = 48;
+  const MAX_JOY_RADIUS = 52;
 
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -147,98 +147,97 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         onPointerMove={handleLookMove}
         onPointerUp={handleLookUp}
         onPointerCancel={handleLookUp}
-        className="pointer-events-auto absolute top-14 right-0 bottom-0 left-[44%]"
+        className="pointer-events-auto absolute top-14 right-0 bottom-0 left-[40%]"
       />
 
-      {/* Joystick analógico izquierdo (formato horizontal ergonómico) */}
+      {/* Joystick analógico amplio en la esquina inferior izquierda */}
       <div
         aria-label="Joystick de movimiento"
         onPointerDown={handleJoyDown}
         onPointerMove={handleJoyMove}
         onPointerUp={handleJoyUp}
         onPointerCancel={handleJoyUp}
-        className="pointer-events-auto absolute left-5 bottom-[92px] w-28 h-28 sm:w-30 sm:h-30 rounded-full border-2 border-white/25 bg-slate-950/45 flex items-center justify-center touch-none"
+        className="pointer-events-auto absolute left-5 bottom-4 w-36 h-36 rounded-full border-2 border-white/25 bg-slate-950/45 flex items-center justify-center touch-none"
       >
         <div
-          className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-amber-500/80 border-2 border-amber-200 shadow-lg"
+          className="w-16 h-16 rounded-full bg-amber-500/85 border-2 border-amber-200 shadow-lg"
           style={{
             transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
           }}
         />
       </div>
 
-      {/* Grupo ergonómico de botones de combate derechos */}
-      <div className="pointer-events-auto absolute right-5 bottom-[92px] flex items-end gap-2.5">
-        <div className="flex flex-col gap-2 items-end">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Cambiar arma"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onVirtualInput({ switchWeaponQueued: getNextWeaponId(activeWeapon) });
-              }}
-              className="engine-btn px-2.5 py-2 text-[11px] font-bold text-slate-100 min-w-[66px] cursor-pointer"
-            >
-              {activeWeapon === 'ak47' ? 'GLOCK 18' : 'AK-47'}
-            </button>
+      {/* Gatillo principal amplio en la esquina inferior derecha */}
+      <button
+        type="button"
+        aria-label="Disparar"
+        onPointerDown={handleFireDown}
+        onPointerMove={handleFireMove}
+        onPointerUp={handleFireUp}
+        onPointerCancel={handleFireUp}
+        className="pointer-events-auto absolute right-5 bottom-4 w-24 h-24 rounded-full bg-amber-600/92 active:bg-amber-400 border-2 border-amber-200 flex flex-col items-center justify-center text-slate-950 font-display font-extrabold shadow-xl cursor-pointer touch-none"
+      >
+        <Flame className="w-8 h-8 fill-current" />
+        <span className="text-xs leading-none mt-0.5 tracking-wide">FUEGO</span>
+      </button>
 
-            <button
-              type="button"
-              aria-label="Saltar"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onVirtualInput({ jumpQueued: true });
-              }}
-              className="engine-btn w-11 h-11 flex items-center justify-center text-slate-100 cursor-pointer"
-            >
-              <ArrowUp className="w-4 h-4" />
-            </button>
-          </div>
+      {/* Apuntar (ADS) a la izquierda del gatillo */}
+      <button
+        type="button"
+        aria-label="Apuntar con mira"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onVirtualInput({ ads: !adsActive });
+        }}
+        className={`pointer-events-auto absolute right-[132px] bottom-5 w-15 h-15 flex flex-col items-center justify-center cursor-pointer ${
+          adsActive ? 'engine-btn-primary' : 'engine-btn text-amber-300'
+        }`}
+      >
+        <Crosshair className="w-6 h-6" />
+        <span className="text-[9px] font-bold leading-none mt-0.5">MIRA</span>
+      </button>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label="Recargar"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onVirtualInput({ reloadQueued: true });
-              }}
-              className="engine-btn w-12 h-12 flex items-center justify-center text-sky-300 cursor-pointer"
-            >
-              <RotateCw className="w-5 h-5" />
-            </button>
+      {/* Saltar encima del gatillo */}
+      <button
+        type="button"
+        aria-label="Saltar"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onVirtualInput({ jumpQueued: true });
+        }}
+        className="pointer-events-auto absolute right-7 bottom-[128px] w-15 h-15 engine-btn flex flex-col items-center justify-center text-slate-100 cursor-pointer"
+      >
+        <ArrowUp className="w-6 h-6" />
+        <span className="text-[9px] font-bold leading-none mt-0.5">SALTAR</span>
+      </button>
 
-            <button
-              type="button"
-              aria-label="Apuntar con mira"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onVirtualInput({ ads: !adsActive });
-              }}
-              className={`w-12 h-12 flex items-center justify-center cursor-pointer ${
-                adsActive ? 'engine-btn-primary' : 'engine-btn text-amber-300'
-              }`}
-            >
-              <Crosshair className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
+      {/* Recargar encima de MIRA */}
+      <button
+        type="button"
+        aria-label="Recargar"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onVirtualInput({ reloadQueued: true });
+        }}
+        className="pointer-events-auto absolute right-[132px] bottom-[96px] w-15 h-15 engine-btn flex flex-col items-center justify-center text-sky-300 cursor-pointer"
+      >
+        <RotateCw className="w-6 h-6" />
+        <span className="text-[9px] font-bold leading-none mt-0.5">RECARGAR</span>
+      </button>
 
-        {/* Gatillo principal táctil de disparo */}
-        <button
-          type="button"
-          aria-label="Disparar"
-          onPointerDown={handleFireDown}
-          onPointerMove={handleFireMove}
-          onPointerUp={handleFireUp}
-          onPointerCancel={handleFireUp}
-          className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-amber-600/90 active:bg-amber-400 border-2 border-amber-200 flex flex-col items-center justify-center text-slate-950 font-display font-extrabold shadow-xl cursor-pointer touch-none"
-        >
-          <Flame className="w-6 h-6 sm:w-7 sm:h-7 fill-current" />
-          <span className="text-[10px] sm:text-[11px] leading-none mt-0.5">FUEGO</span>
-        </button>
-      </div>
+      {/* Cambiar arma en arco superior izquierdo del cluster derecho */}
+      <button
+        type="button"
+        aria-label="Cambiar arma"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onVirtualInput({ switchWeaponQueued: getNextWeaponId(activeWeapon) });
+        }}
+        className="pointer-events-auto absolute right-[132px] bottom-[172px] h-11 px-3.5 engine-btn flex items-center gap-1.5 text-xs font-bold text-slate-100 cursor-pointer"
+      >
+        <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
+        <span>{activeWeapon === 'ak47' ? 'GLOCK 18' : 'AK-47'}</span>
+      </button>
     </div>
   );
 };

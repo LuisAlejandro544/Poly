@@ -1,12 +1,12 @@
 /**
  * Pantalla de Título estilo motor de videojuegos sobre el sobrevuelo 3D en vivo
- * del mapa destruido "Metropolitano". Incluye emblema SVG vectorial y navegación
- * hacia Despliegue, Armería, Ajustes de Motor y Controles.
+ * del mapa destruido "Metropolitano". Diseñada para móvil horizontal sin pistas de PC.
  */
 
 import React from 'react';
 import { Crosshair, Play, Settings, Shield, SlidersHorizontal } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
+import { ensureImmersiveFullscreen } from '../game/mobileDeviceBridge';
 
 interface TitleScreenProps {
   onPlay: () => void;
@@ -23,7 +23,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenControls,
 }) => {
   return (
-    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 sm:p-8 lg:p-10">
+    <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between px-4 py-3 sm:px-7 sm:py-5 overflow-y-auto">
       {/* Viñeta lateral izquierda para legibilidad sobre el mapa 3D */}
       <div
         className="fixed inset-0 -z-10 pointer-events-none"
@@ -34,11 +34,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       />
 
       {/* Cabecera de título con emblema SVG vectorial */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-4">
+      <div className="flex items-start justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-3.5">
           <svg
             viewBox="0 0 64 64"
-            className="w-12 h-12 sm:w-14 sm:h-14 shrink-0"
+            className="w-11 h-11 sm:w-13 sm:h-13 shrink-0"
             aria-hidden="true"
           >
             <polygon
@@ -55,10 +55,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <circle cx="32" cy="32" r="3" fill="#f59e0b" />
           </svg>
           <div>
-            <div className="text-xs font-medium tracking-widest text-amber-400 uppercase">
+            <div className="text-[11px] sm:text-xs font-medium tracking-widest text-amber-400 uppercase">
               Operación Táctica 3D · Escuadrón vs Escuadrón
             </div>
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-100 leading-none mt-0.5">
+            <h1 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-100 leading-none mt-0.5">
               METROPOLITANO
             </h1>
           </div>
@@ -66,17 +66,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Menú principal estilo motor de juegos (izquierda) + Ficha del mapa (derecha inferior) */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 my-auto">
-        <nav aria-label="Menú principal" className="pointer-events-auto flex flex-col gap-3 w-full max-w-xs">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 my-auto py-2">
+        <nav aria-label="Menú principal" className="pointer-events-auto flex flex-col gap-2.5 w-full max-w-xs">
           <button
             type="button"
             data-start="true"
             onClick={() => {
               soundEngine.unlock();
               soundEngine.playUiClick(true);
+              void ensureImmersiveFullscreen();
               onPlay();
             }}
-            className="engine-btn-primary w-full px-6 py-4 flex items-center justify-between text-left cursor-pointer"
+            className="engine-btn-primary w-full px-5 py-3.5 flex items-center justify-between text-left cursor-pointer"
           >
             <div>
               <div className="font-display text-2xl font-extrabold tracking-wide leading-none">
@@ -94,9 +95,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             onClick={() => {
               soundEngine.unlock();
               soundEngine.playUiClick(false);
+              void ensureImmersiveFullscreen();
               onOpenArmory();
             }}
-            className="engine-btn w-full px-5 py-3.5 flex items-center justify-between text-slate-100 cursor-pointer"
+            className="engine-btn w-full px-5 py-3 flex items-center justify-between text-slate-100 cursor-pointer"
           >
             <div className="flex items-center gap-3">
               <Crosshair className="w-5 h-5 text-amber-400 shrink-0" />
@@ -112,7 +114,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               soundEngine.playUiClick(false);
               onOpenSettings();
             }}
-            className="engine-btn w-full px-5 py-3.5 flex items-center justify-between text-slate-100 cursor-pointer"
+            className="engine-btn w-full px-5 py-3 flex items-center justify-between text-slate-100 cursor-pointer"
           >
             <div className="flex items-center gap-3">
               <Settings className="w-5 h-5 text-sky-400 shrink-0" />
@@ -128,13 +130,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               soundEngine.playUiClick(false);
               onOpenControls();
             }}
-            className="engine-btn w-full px-5 py-3 flex items-center justify-between text-slate-200 cursor-pointer"
+            className="engine-btn w-full px-5 py-2.5 flex items-center justify-between text-slate-200 cursor-pointer"
           >
             <div className="flex items-center gap-3">
               <SlidersHorizontal className="w-5 h-5 text-slate-300 shrink-0" />
               <span className="font-display text-lg font-bold tracking-wide">CONTROLES</span>
             </div>
-            <span className="text-xs text-slate-400">Táctil · Teclado</span>
+            <span className="text-xs text-slate-400">Táctil Horizontal</span>
           </button>
         </nav>
 
@@ -153,12 +155,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </div>
 
-      {/* Línea limpia inferior de controles */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-        <span>
-          WASD Mover · Ratón Apuntar · R Recargar · 1 / 2 Cambiar Arma · Táctil Horizontal Activo
-        </span>
-        <span className="text-slate-400">Pulsa Enter o JUGAR PARTIDA para iniciar</span>
+      {/* Pie limpio móvil sin referencias de teclado/PC */}
+      <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0">
+        <span>Modo Táctil Horizontal · Pantalla Completa</span>
+        <span>v0.2.0</span>
       </div>
     </div>
   );

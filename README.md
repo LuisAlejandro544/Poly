@@ -1,16 +1,15 @@
 # Metropolitano: Operación Táctica 3D
 
-Juego de disparos táctico en primera persona (FPS) 3D para navegador y Android APK (Tauri v2), construido con **Three.js**, **Rust WebAssembly**, **Lua 5.5**, **modelos GLB de Blender** y **audio real CC0**.
+Juego de disparos táctico en primera persona (FPS) 3D móvil en formato horizontal para Android APK (Tauri v2) y navegador, construido con **Three.js**, **Rust WebAssembly**, **Lua 5.5**, **modelos GLB de Blender** y **audio real CC0**.
 
 ## Stack Tecnológico
 
 - **Frontend / UI**: React 19 + TypeScript + Tailwind CSS v4 + Vite 8 (`src/App.tsx`, `src/components/`).
-- **Empaquetado Nativo (Tauri v2)**: `src-tauri/` (`tauri 2`, `tauri-plugin-opener 2`) con configuración para Desktop y **Android Debug APK** (`scripts/configure-android-manifest.mjs` para permisos `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `MODIFY_AUDIO_SETTINGS`, `VIBRATE`, OpenGL ES 3.0 y orientación `sensorLandscape`).
+- **Empaquetado Nativo (Tauri v2) y Pantalla Completa Inmersiva**: `src-tauri/` (`tauri 2`, `tauri-plugin-opener 2`) con `scripts/configure-android-manifest.mjs` para permisos (`INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `MODIFY_AUDIO_SETTINGS`, `VIBRATE`), OpenGL ES 3.0, orientación `sensorLandscape` y modo inmersivo real en `MainActivity.kt` + `themes.xml` que oculta barra de estado (batería/hora) y barra de navegación del sistema.
 - **Canal Alpha Tester (GitHub Raw)**: `src/game/alphaRawUpdater.ts` + pestaña **ALPHA TESTER (RAW)** en Ajustes (`SettingsScreen.tsx`), permitiendo aceptar los riesgos experimentales y descargar en vivo `weapons.lua`, `match_rules.lua` y `metropolitanoColliders.json` desde la rama `main` de `https://github.com/LuisAlejandro544/Poly` sin recompilar el APK.
 - **Renderizado 3D**: Three.js (`RoomEnvironment`, PBR, animaciones NLA de Blender, viewmodels, fogonazos, trazadoras e impactos sin GC en `src/game/fpsEngine.ts`).
-- **Núcleo Físico (Rust WASM)**: `rust-engine/` (`Edition 2024`, MSRV `1.100`, `wasm-bindgen 0.2.130`), colisiones AABB contra `metropolitanoColliders.json`, raycasting de escenario y física de casquillos eyectados (`src/wasm/pkg/`).
-- **Scripting en Vivo (Lua 5.5)**: `wasmoon@2.0.0-next.0` ejecutando Lua 5.5 sobre WebAssembly (`public/scripts/weapons.lua`, `public/scripts/match_rules.lua` con declaración explícita `global math, string, table`) y editor en caliente desde Ajustes.
-- **IA Táctica A\***: `src/game/tacticalAi.ts` con grilla de navegación 72×72, pathfinding A* con *string-pulling*, entrada por puertas a las 4 casas/edificios, búsqueda de cobertura, asomo (*peek*), flanqueo, memoria de última amenaza vista y percepción acústica.
+- **Núcleo Físico e IA Táctica A\* (Rust WASM)**: `rust-engine/` (`Edition 2024`, MSRV `1.100`, `wasm-bindgen 0.2.130`) gestiona colisiones AABB contra `metropolitanoColliders.json`, raycasting de escenario y hitboxes, física de casquillos eyectados y la IA táctica A\* completa (grilla 72×72, *string-pulling*, entrada por puertas a las 4 casas, búsqueda de cobertura, flanqueo, ráfagas, recarga y percepción acústica).
+- **Scripting en Vivo (Lua 5.5)**: `wasmoon@2.0.0-next.0` ejecutando Lua 5.5 sobre WebAssembly (`public/scripts/weapons.lua`, `public/scripts/match_rules.lua` con declaración `global math, string, table`) creando un estado `LuaEngine` limpio en cada evaluación/parche en vivo para evitar colisiones de globales.
 - **Audio Táctico**: Muestras reales `.ogg` (CC0) en `public/audio/` decodificadas con Web Audio API, atenuación 3D por distancia y paneo estéreo posicional (`src/audio/soundEngine.ts`).
 - **Activos 3D**: Scripts reproducibles de Blender en `blender_scripts/` exportando `.glb` hacia `public/models/`.
 
@@ -35,13 +34,14 @@ wasm-pack build --target web --out-dir ../src/wasm/pkg
 El repositorio incluye el workflow `.github/workflows/android-debug-apk.yml` con caché de `npm`, Rust (`rust-engine` + `src-tauri`) y Gradle. En cada `push` a `main` o ejecución manual (`workflow_dispatch`):
 1. Instala Node 22, JDK 17, Rust `stable` (`1.100+` con targets WASM + Android) y `wasm-pack`.
 2. Compila `rust-engine` hacia `src/wasm/pkg/` y valida los scripts Lua 5.5 + `npm run lint`.
-3. Inicializa `src-tauri/gen/android` (`npx tauri android init --ci --skip-targets-install`), inyecta los permisos Android mediante `scripts/configure-android-manifest.mjs` y genera el APK Debug (`npx tauri android build --debug --apk --ci`).
-4. Publica el `.apk` en los **Artifacts** de la ejecución en GitHub Actions (`metropolitano-android-debug-apk`).
+3. Inicializa `src-tauri/gen/android` (`npx tauri android init --ci --skip-targets-install`), inyecta permisos, `MainActivity.kt` inmersivo en pantalla completa y temas vía `scripts/configure-android-manifest.mjs`, y compila dos APKs Debug ARM separados limpiando `jniLibs` entre compilaciones (sin arquitecturas x86/x86_64 de PC):
+   - **64 bits (`arm64-v8a`)**: `npx tauri android build --debug --apk --ci --target aarch64`
+   - **32 bits (`armeabi-v7a`)**: `npx tauri android build --debug --apk --ci --target armv7`
+4. Verifica las librerías nativas de cada APK y publica ambos archivos por separado en los **Artifacts** de GitHub Actions (`metropolitano-android-arm64-debug-apk` y `metropolitano-android-armv7-debug-apk`).
 
-## Controles Principales
+## Controles Táctiles (Móvil Horizontal)
 
-- **Moverse**: `W A S D` o flechas · **Esprintar**: `Shift` · **Saltar**: `Espacio`
-- **Apuntar / Disparar / ADS**: Ratón (Pointer Lock) · Clic izquierdo disparar · Clic derecho apuntar
-- **Recargar / Cambiar arma**: `R` recargar · `1` AK-47 · `2` Glock 18 · `Q` alternar
-- **Pausa**: `Esc` o `P`
-- **Táctil Horizontal**: Joystick izquierdo (esprinta al empujar al borde) + zona derecha para apuntar/disparar.
+- **Joystick Izquierdo**: Desliza para caminar; empuja al borde superior para esprintar automáticamente.
+- **Zona Derecha de Mira**: Desliza el pulgar para apuntar con precisión.
+- **FUEGO**: Botón principal en la esquina inferior derecha; mantén pulsado y desliza el pulgar para seguir objetivos.
+- **MIRA (ADS) / RECARGAR / SALTAR / Cambio de Arma**: Botones ergonómicos agrupados en arco alrededor del pulgar derecho.

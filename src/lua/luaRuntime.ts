@@ -127,30 +127,41 @@ async function fetchBundledLuaSources(): Promise<{ weaponsSource: string; rulesS
 
 export async function initLuaRuntime(): Promise<LuaRuntimeState> {
   const luaModule = await Lua.load({ wasmFile: luaWasmUrl });
-  const lua: LuaEngine = luaModule.createState();
-  const luaVersion = String(lua.global.get('_VERSION') ?? 'Lua 5.5');
+  let activeLua: LuaEngine | null = null;
+  let luaVersion = 'Lua 5.5';
 
   const bundled = await fetchBundledLuaSources();
   const alphaOverrides = getActiveAlphaRawOverrides();
 
   const evaluateScripts = async (wCode: string, rCode: string) => {
-    await lua.doString(wCode);
-    await lua.doString(rCode);
+    const candidateLua = luaModule.createState();
+    try {
+      luaVersion = String(candidateLua.global.get('_VERSION') ?? 'Lua 5.5');
+      await candidateLua.doString(wCode);
+      await candidateLua.doString(rCode);
 
-    const rawWeapons = lua.global.get('WEAPONS') as Record<string, Omit<WeaponSpec, 'dps'>>;
-    const getDps = lua.global.get('get_weapon_dps') as (id: string) => number;
-    const rawRules = lua.global.get('MATCH_RULES') as MatchRulesSpec;
+      const rawWeapons = candidateLua.global.get('WEAPONS') as Record<string, Omit<WeaponSpec, 'dps'>>;
+      const getDps = candidateLua.global.get('get_weapon_dps') as (id: string) => number;
+      const rawRules = candidateLua.global.get('MATCH_RULES') as MatchRulesSpec;
 
-    const ak = rawWeapons?.ak47 ?? DEFAULT_WEAPONS_FALLBACK.ak47;
-    const g18 = rawWeapons?.glock18 ?? DEFAULT_WEAPONS_FALLBACK.glock18;
+      const ak = rawWeapons?.ak47 ?? DEFAULT_WEAPONS_FALLBACK.ak47;
+      const g18 = rawWeapons?.glock18 ?? DEFAULT_WEAPONS_FALLBACK.glock18;
 
-    return {
-      weapons: {
-        ak47: { ...ak, dps: Number(getDps ? getDps('ak47') : 340) },
-        glock18: { ...g18, dps: Number(getDps ? getDps('glock18') : 332) },
-      } as Record<WeaponId, WeaponSpec>,
-      matchRules: { ...rawRules },
-    };
+      const previous = activeLua;
+      activeLua = candidateLua;
+      previous?.global.close();
+
+      return {
+        weapons: {
+          ak47: { ...ak, dps: Number(getDps ? getDps('ak47') : 340) },
+          glock18: { ...g18, dps: Number(getDps ? getDps('glock18') : 332) },
+        } as Record<WeaponId, WeaponSpec>,
+        matchRules: { ...rawRules },
+      };
+    } catch (err) {
+      candidateLua.global.close();
+      throw err;
+    }
   };
 
   let activeWeaponsSource = alphaOverrides?.weaponsLua ?? bundled.weaponsSource;
@@ -182,7 +193,7 @@ export async function initLuaRuntime(): Promise<LuaRuntimeState> {
     weaponsSource: activeWeaponsSource,
     rulesSource: activeRulesSource,
     computeMatchRating: (kills: number, deaths: number, headshots: number) => {
-      const fn = lua.global.get('compute_match_rating') as
+      const fn = activeLua?.global.get('compute_match_rating') as
         | ((k: number, d: number, h: number) => number)
         | undefined;
       return fn ? Number(fn(kills, deaths, headshots)) : kills * 100;
@@ -207,7 +218,8 @@ export async function initLuaRuntime(): Promise<LuaRuntimeState> {
       return freshBundled;
     },
     dispose: () => {
-      lua.global.close();
+      activeLua?.global.close();
+      activeLua = null;
     },
   };
 

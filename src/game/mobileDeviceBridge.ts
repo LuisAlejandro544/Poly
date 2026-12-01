@@ -1,7 +1,7 @@
 /**
- * Adaptador de capacidades móviles y Android APK (Tauri v2 / WebView).
- * Gestiona WakeLock para evitar suspensión de pantalla en combate,
- * bloqueo de orientación horizontal en sesiones activas y feedback háptico opcional.
+ * Adaptador de capacidades móviles y Android APK (Tauri v2 / WebView / PWA).
+ * Gestiona pantalla completa inmersiva, WakeLock para evitar suspensión de pantalla,
+ * bloqueo de orientación horizontal en sesiones activas y feedback háptico.
  */
 
 interface WakeLockSentinelLike {
@@ -14,7 +14,22 @@ export function isTauriNativeApp(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export async function ensureImmersiveFullscreen(): Promise<void> {
+  try {
+    const docEl = document.documentElement as HTMLElement & {
+      requestFullscreen?: (options?: { navigationUI?: 'hide' | 'show' | 'auto' }) => Promise<void>;
+    };
+    if (!document.fullscreenElement && typeof docEl.requestFullscreen === 'function') {
+      await docEl.requestFullscreen({ navigationUI: 'hide' });
+    }
+  } catch {
+    // En Tauri Android nativo, MainActivity.kt aplica modo inmersivo directamente
+  }
+}
+
 export async function acquireCombatDisplayLock(): Promise<void> {
+  await ensureImmersiveFullscreen();
+
   // 1. Mantener la pantalla encendida durante partidas (usa permiso WAKE_LOCK en APK)
   try {
     const nav = navigator as Navigator & {

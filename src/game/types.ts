@@ -15,6 +15,16 @@ export type ScreenState =
 
 export type TouchMode = 'auto' | 'always' | 'off';
 
+export interface ColliderBox {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
+  tag: string;
+}
+
 export interface GameSettings {
   sensitivity: number;
   fov: number;

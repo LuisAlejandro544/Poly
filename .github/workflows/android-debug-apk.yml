@@ -55,8 +55,6 @@ jobs:
             wasm32-unknown-unknown
             aarch64-linux-android
             armv7-linux-androideabi
-            i686-linux-android
-            x86_64-linux-android
 
       - name: Caché de dependencias y compilación Rust (Cargo + targets)
         uses: actions/cache@v4
@@ -128,16 +126,57 @@ jobs:
           fi
           node scripts/configure-android-manifest.mjs
 
-      - name: Compilar APK Debug con Tauri v2
-        run: npx tauri android build --debug --apk --ci
+      - name: Preparar carpeta de salida de APKs
+        run: |
+          rm -rf build/apks
+          mkdir -p build/apks
 
-      - name: Listar APKs Debug generados
-        run: find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk"
+      - name: Compilar APK Debug 64 bits (arm64-v8a)
+        run: |
+          rm -rf src-tauri/gen/android/app/src/main/jniLibs
+          rm -rf src-tauri/gen/android/app/build/outputs/apk
+          npx tauri android build --debug --apk --ci --target aarch64
+          APK_64=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | head -n 1)
+          test -n "$APK_64"
+          cp "$APK_64" build/apks/metropolitano-arm64-debug.apk
 
-      - name: Subir artefacto APK Debug
+      - name: Compilar APK Debug 32 bits (armeabi-v7a)
+        run: |
+          rm -rf src-tauri/gen/android/app/src/main/jniLibs
+          rm -rf src-tauri/gen/android/app/build/outputs/apk
+          npx tauri android build --debug --apk --ci --target armv7
+          APK_32=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | head -n 1)
+          test -n "$APK_32"
+          cp "$APK_32" build/apks/metropolitano-armv7-debug.apk
+
+      - name: Verificar arquitecturas dentro de cada APK
+        run: |
+          ls -lh build/apks/
+          echo "=== Librerías nativas en APK 64 bits (arm64-v8a) ==="
+          unzip -l build/apks/metropolitano-arm64-debug.apk | grep -E "lib/.*\.so"
+          if unzip -l build/apks/metropolitano-arm64-debug.apk | grep -qE "lib/(armeabi-v7a|x86|x86_64)/"; then
+            echo "Error: APK 64 bits contiene arquitecturas no permitidas"
+            exit 1
+          fi
+          echo "=== Librerías nativas en APK 32 bits (armeabi-v7a) ==="
+          unzip -l build/apks/metropolitano-armv7-debug.apk | grep -E "lib/.*\.so"
+          if unzip -l build/apks/metropolitano-armv7-debug.apk | grep -qE "lib/(arm64-v8a|x86|x86_64)/"; then
+            echo "Error: APK 32 bits contiene arquitecturas no permitidas"
+            exit 1
+          fi
+
+      - name: Subir artefacto APK Debug 64 bits (arm64-v8a)
         uses: actions/upload-artifact@v4
         with:
-          name: metropolitano-android-debug-apk
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          name: metropolitano-android-arm64-debug-apk
+          path: build/apks/metropolitano-arm64-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Subir artefacto APK Debug 32 bits (armeabi-v7a)
+        uses: actions/upload-artifact@v4
+        with:
+          name: metropolitano-android-armv7-debug-apk
+          path: build/apks/metropolitano-armv7-debug.apk
           if-no-files-found: error
           retention-days: 14

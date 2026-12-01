@@ -1,10 +1,10 @@
 /**
- * HUD táctico de combate en primera persona.
- * Mantiene >85% del visor central despejado y muestra:
- * - Radar/Minimapa real con las coberturas de Metropolitano y posiciones de bots.
- * - Marcador de equipos Aliados vs Hostiles y reloj de partida.
- * - Barra de vitalidad con rastro de daño retardado.
- * - Selector e indicador de munición para AK-47 y Glock 18.
+ * HUD táctico de combate en primera persona optimizado para móvil horizontal.
+ * Mantiene >85% del visor central despejado y organiza:
+ * - Radar/Minimapa real con coberturas y posiciones de bots en la esquina superior izquierda.
+ * - Marcador de equipos Aliados vs Hostiles y reloj de partida arriba al centro.
+ * - Franja compacta inferior central de Salud y Arma/Munición cuando los controles táctiles
+ *   están activos, dejando libres ambas esquinas inferiores para los pulgares.
  * - Mira dinámica central, marcador de impacto (hitmarker) y anillo de recarga.
  */
 
@@ -67,7 +67,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
 
       {/* Esquina Superior Izquierda: Radar Minimapa real de Metropolitano */}
       <div className="absolute top-3 left-3 sm:top-4 sm:left-4 engine-panel-tight p-1.5 hidden sm:block">
-        <svg viewBox="-38 -38 76 76" className="w-24 h-24 sm:w-28 sm:h-28 bg-slate-950/90">
+        <svg viewBox="-38 -38 76 76" className="w-22 h-22 sm:w-26 sm:h-26 bg-slate-950/90">
           {collidersData.map((c, idx) => (
             <rect
               key={idx}
@@ -129,7 +129,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
 
       {/* Esquina Superior Derecha: Utilidades y Registro de Bajas */}
       <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex flex-col items-end gap-2">
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
             tabIndex={-1}
@@ -139,7 +139,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
               soundEngine.playUiClick(false);
               onToggleTouchControls();
             }}
-            className={`w-9 h-9 flex items-center justify-center cursor-pointer ${
+            className={`w-10 h-10 flex items-center justify-center cursor-pointer ${
               showTouchControls ? 'engine-btn-primary' : 'engine-btn text-slate-200'
             }`}
           >
@@ -156,7 +156,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
               soundEngine.setMuted(next);
               setMuted(next);
             }}
-            className="engine-btn w-9 h-9 flex items-center justify-center text-slate-200 cursor-pointer"
+            className="engine-btn w-10 h-10 flex items-center justify-center text-slate-200 cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
@@ -170,7 +170,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
               soundEngine.playUiClick(false);
               onRestart();
             }}
-            className="engine-btn w-9 h-9 flex items-center justify-center text-slate-200 cursor-pointer"
+            className="engine-btn w-10 h-10 flex items-center justify-center text-slate-200 cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -184,14 +184,14 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
               soundEngine.playUiClick(false);
               onPause();
             }}
-            className="engine-btn w-9 h-9 flex items-center justify-center text-amber-400 cursor-pointer"
+            className="engine-btn w-10 h-10 flex items-center justify-center text-amber-400 cursor-pointer"
           >
             <Pause className="w-4 h-4" />
           </button>
         </div>
 
         {/* Feed de bajas */}
-        <div className="hidden sm:flex flex-col items-end gap-1 mt-1">
+        <div className="hidden sm:flex flex-col items-end gap-1 mt-0.5">
           {hud.killFeed.map((item) => (
             <div
               key={item.id}
@@ -281,7 +281,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
 
       {/* Aviso de reaparición si el jugador cae */}
       {!hud.alive && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/45">
+        <div className="fixed inset-0 flex items-center justify-center p-4 bg-black/45">
           <div className="engine-panel px-6 py-4 text-center">
             <div className="text-xs text-red-400 font-bold uppercase tracking-wider">
               Agente Abatido
@@ -296,72 +296,115 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
         </div>
       )}
 
-      {/* Esquina Inferior Izquierda: Vitalidad */}
-      <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 engine-panel-tight px-4 py-2.5 w-48 sm:w-56">
-        <div className="flex items-baseline justify-between">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Salud</span>
-          <span
-            className={`font-mono-tabular text-2xl font-extrabold leading-none ${
-              hud.hp <= 30 ? 'text-red-400' : 'text-slate-100'
-            }`}
-          >
-            {hud.hp}
-          </span>
-        </div>
-        <div className="relative h-2 bg-slate-800 mt-1.5 overflow-hidden">
-          <div
-            className="absolute inset-y-0 left-0 bg-amber-300/60 transition-all duration-300"
-            style={{ width: `${Math.max(0, Math.min(100, ghostHp))}%` }}
-          />
-          <div
-            className={`absolute inset-y-0 left-0 ${hud.hp <= 30 ? 'bg-red-500' : 'bg-emerald-400'}`}
-            style={{ width: `${Math.max(0, Math.min(100, hud.hp))}%` }}
-          />
-        </div>
-      </div>
+      {showTouchControls ? (
+        /* En móvil táctil: Salud y Munición agrupadas abajo al centro para liberar ambas esquinas */
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-stretch gap-2">
+          <div className="engine-panel-tight px-3 py-1.5 w-36 sm:w-40 flex flex-col justify-center">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Salud</span>
+              <span
+                className={`font-mono-tabular text-xl font-extrabold leading-none ${
+                  hud.hp <= 30 ? 'text-red-400' : 'text-slate-100'
+                }`}
+              >
+                {hud.hp}
+              </span>
+            </div>
+            <div className="relative h-1.5 bg-slate-800 mt-1.5 overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 bg-amber-300/60 transition-all duration-300"
+                style={{ width: `${Math.max(0, Math.min(100, ghostHp))}%` }}
+              />
+              <div
+                className={`absolute inset-y-0 left-0 ${hud.hp <= 30 ? 'bg-red-500' : 'bg-emerald-400'}`}
+                style={{ width: `${Math.max(0, Math.min(100, hud.hp))}%` }}
+              />
+            </div>
+          </div>
 
-      {/* Esquina Inferior Derecha: Arma Activa y Munición */}
-      <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 flex flex-col items-end gap-1.5">
-        {!showTouchControls && (
-          <div className="pointer-events-auto flex items-center gap-1.5">
-            {(['ak47', 'glock18'] as WeaponId[]).map((id, idx) => {
-              const active = hud.activeWeapon === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onVirtualInput({ switchWeaponQueued: id });
-                  }}
-                  className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                    active ? 'engine-btn-primary' : 'engine-btn text-slate-300'
+          <div className="engine-panel-tight px-3 py-1.5 text-right min-w-[132px] flex flex-col justify-center">
+            <div className="text-[10px] font-bold text-amber-400 uppercase tracking-wider leading-none">
+              {hud.activeWeapon === 'ak47' ? 'AK-47 · 7.62mm' : 'GLOCK 18 · 9mm'}
+            </div>
+            <div className="font-mono-tabular leading-none mt-1">
+              <span
+                className={`text-xl font-extrabold ${
+                  activeAmmo.mag <= 5 ? 'text-red-400' : 'text-slate-100'
+                }`}
+              >
+                {String(activeAmmo.mag).padStart(2, '0')}
+              </span>
+              <span className="text-xs text-slate-400 ml-1">/ {activeAmmo.reserve}</span>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Sin controles táctiles: Salud abajo izquierda y Arma abajo derecha (sin pistas de teclado) */}
+          <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 engine-panel-tight px-4 py-2.5 w-48 sm:w-56">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Salud</span>
+              <span
+                className={`font-mono-tabular text-2xl font-extrabold leading-none ${
+                  hud.hp <= 30 ? 'text-red-400' : 'text-slate-100'
+                }`}
+              >
+                {hud.hp}
+              </span>
+            </div>
+            <div className="relative h-2 bg-slate-800 mt-1.5 overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 bg-amber-300/60 transition-all duration-300"
+                style={{ width: `${Math.max(0, Math.min(100, ghostHp))}%` }}
+              />
+              <div
+                className={`absolute inset-y-0 left-0 ${hud.hp <= 30 ? 'bg-red-500' : 'bg-emerald-400'}`}
+                style={{ width: `${Math.max(0, Math.min(100, hud.hp))}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 flex flex-col items-end gap-1.5">
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              {(['ak47', 'glock18'] as WeaponId[]).map((id) => {
+                const active = hud.activeWeapon === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    tabIndex={-1}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      onVirtualInput({ switchWeaponQueued: id });
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                      active ? 'engine-btn-primary' : 'engine-btn text-slate-300'
+                    }`}
+                  >
+                    {id === 'ak47' ? 'AK-47' : 'GLOCK 18'}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="engine-panel-tight px-3.5 py-2 text-right min-w-[148px] sm:min-w-[164px]">
+              <div className="text-[10px] sm:text-[11px] font-bold text-amber-400 uppercase tracking-wider">
+                {hud.activeWeapon === 'ak47' ? 'AK-47 · 7.62mm' : 'GLOCK 18 · 9mm'}
+              </div>
+              <div className="font-mono-tabular leading-none mt-1">
+                <span
+                  className={`text-2xl sm:text-3xl font-extrabold ${
+                    activeAmmo.mag <= 5 ? 'text-red-400' : 'text-slate-100'
                   }`}
                 >
-                  [{idx + 1}] {id === 'ak47' ? 'AK-47' : 'GLOCK 18'}
-                </button>
-              );
-            })}
+                  {String(activeAmmo.mag).padStart(2, '0')}
+                </span>
+                <span className="text-xs sm:text-sm text-slate-400 ml-1.5">/ {activeAmmo.reserve}</span>
+              </div>
+            </div>
           </div>
-        )}
-
-        <div className="engine-panel-tight px-3.5 py-2 text-right min-w-[148px] sm:min-w-[164px]">
-          <div className="text-[10px] sm:text-[11px] font-bold text-amber-400 uppercase tracking-wider">
-            {hud.activeWeapon === 'ak47' ? 'AK-47 · 7.62mm' : 'GLOCK 18 · 9mm'}
-          </div>
-          <div className="font-mono-tabular leading-none mt-1">
-            <span
-              className={`text-2xl sm:text-3xl font-extrabold ${
-                activeAmmo.mag <= 5 ? 'text-red-400' : 'text-slate-100'
-              }`}
-            >
-              {String(activeAmmo.mag).padStart(2, '0')}
-            </span>
-            <span className="text-xs sm:text-sm text-slate-400 ml-1.5">/ {activeAmmo.reserve}</span>
-          </div>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* Controles táctiles horizontales */}
       {showTouchControls && (
