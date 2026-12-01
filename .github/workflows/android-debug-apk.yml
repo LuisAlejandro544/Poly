@@ -21,14 +21,26 @@ jobs:
       - name: Descargar código del repositorio (LuisAlejandro544/Poly)
         uses: actions/checkout@v4
 
-      - name: Configurar Node.js 22 y caché de npm
+      - name: Configurar Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
+
+      - name: Caché de npm (~/.npm)
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package.json', 'package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
 
       - name: Instalar dependencias Node (React, Three.js, wasmoon Lua 5.5, Tauri CLI v2)
-        run: npm ci || npm install
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
 
       - name: Configurar JDK 17 (Temurin)
         uses: actions/setup-java@v4
@@ -46,17 +58,22 @@ jobs:
             i686-linux-android
             x86_64-linux-android
 
-      - name: Caché de dependencias y compilación Rust (rust-engine + src-tauri)
-        uses: Swatinem/rust-cache@v2
+      - name: Caché de dependencias y compilación Rust (Cargo + targets)
+        uses: actions/cache@v4
         with:
-          workspaces: |
-            rust-engine
-            src-tauri
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust-engine/target/
+            src-tauri/target/
+          key: ${{ runner.os }}-rust-${{ hashFiles('rust-engine/Cargo.toml', 'src-tauri/Cargo.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-
 
       - name: Instalar wasm-pack (precompilado)
-        uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
+        uses: taiki-e/install-action@wasm-pack
 
       - name: Compilar núcleo físico Rust WebAssembly (rust-engine -> src/wasm/pkg)
         working-directory: rust-engine
@@ -76,8 +93,15 @@ jobs:
             state.global.close();
           "
 
-      - name: Configurar Gradle y caché de compilación Android
-        uses: gradle/actions/setup-gradle@v4
+      - name: Caché de compilación Gradle Android
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/tauri.conf.json', 'package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
 
       - name: Configurar Android SDK y NDK desde el runner
         run: |
