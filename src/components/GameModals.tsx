@@ -129,7 +129,7 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
         </div>
 
         <div className="mt-4 flex items-center justify-between text-xs border-t border-white/10 pt-3">
-          <span className="text-slate-400">Puntuación calculada en Lua 5.4</span>
+          <span className="text-slate-400">Puntuación calculada en Lua 5.5</span>
           <span className="font-mono-tabular font-bold text-amber-300 text-base">
             {hud.matchRating} PTS
           </span>

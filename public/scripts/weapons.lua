@@ -1,9 +1,9 @@
 -- ============================================================================
--- Script Lua 5.4: Definición balística y mecánica de armas
--- Cargado y ejecutado en tiempo real por el motor Lua WebAssembly (wasmoon)
+-- Script Lua 5.5: Definición balística y mecánica de armas
+-- Cargado y ejecutado en tiempo real por el motor Lua 5.5 WebAssembly (wasmoon)
 -- ============================================================================
 
-WEAPONS = {
+global WEAPONS = {
   ak47 = {
     id = "ak47",
     name = "AK-47",
@@ -50,7 +50,7 @@ WEAPONS = {
   }
 }
 
-function get_weapon_dps(id)
+global function get_weapon_dps(id)
   local w = WEAPONS[id]
   if not w then return 0 end
   return math.floor(w.damage * (w.rpm / 60.0))

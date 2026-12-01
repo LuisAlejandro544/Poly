@@ -1,11 +1,11 @@
 /**
- * Runtime Lua 5.4 sobre WebAssembly (wasmoon).
+ * Runtime Lua 5.5 sobre WebAssembly (wasmoon 2.0).
  * Carga los archivos /scripts/weapons.lua y /scripts/match_rules.lua,
- * evalúa sus tablas globales y funciones en Lua y expone una API tipada
- * hacia TypeScript/Three.js y el motor táctico en Rust.
+ * evalúa sus tablas globales y funciones en Lua 5.5 y expone una API tipada
+ * hacia TypeScript/Three.js y el motor táctico.
  */
 
-import { LuaFactory, LuaEngine } from 'wasmoon';
+import Lua, { type LuaEngine } from 'wasmoon';
 import luaWasmUrl from 'wasmoon/dist/glue.wasm?url';
 
 export type WeaponId = 'ak47' | 'glock18';
@@ -48,6 +48,7 @@ export interface MatchRulesSpec {
 }
 
 export interface LuaRuntimeState {
+  luaVersion: string;
   weapons: Record<WeaponId, WeaponSpec>;
   matchRules: MatchRulesSpec;
   weaponsSource: string;
@@ -107,8 +108,9 @@ const DEFAULT_WEAPONS_FALLBACK: Record<WeaponId, WeaponSpec> = {
 };
 
 export async function initLuaRuntime(): Promise<LuaRuntimeState> {
-  const factory = new LuaFactory(luaWasmUrl);
-  const lua: LuaEngine = await factory.createEngine();
+  const luaModule = await Lua.load({ wasmFile: luaWasmUrl });
+  const lua: LuaEngine = luaModule.createState();
+  const luaVersion = String(lua.global.get('_VERSION') ?? 'Lua 5.5');
 
   const [weaponsRes, rulesRes] = await Promise.all([
     fetch('/scripts/weapons.lua'),
@@ -118,8 +120,8 @@ export async function initLuaRuntime(): Promise<LuaRuntimeState> {
     throw new Error('No se pudieron cargar los scripts Lua desde /scripts/.');
   }
 
-  let weaponsSource = await weaponsRes.text();
-  let rulesSource = await rulesRes.text();
+  const weaponsSource = await weaponsRes.text();
+  const rulesSource = await rulesRes.text();
 
   const evaluateScripts = async (wCode: string, rCode: string) => {
     await lua.doString(wCode);
@@ -144,6 +146,7 @@ export async function initLuaRuntime(): Promise<LuaRuntimeState> {
   let parsed = await evaluateScripts(weaponsSource, rulesSource);
 
   const state: LuaRuntimeState = {
+    luaVersion,
     weapons: parsed.weapons,
     matchRules: parsed.matchRules,
     weaponsSource,

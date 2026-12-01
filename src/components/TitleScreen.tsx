@@ -148,7 +148,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             Avenida urbana destruida con cobertura de barreras New Jersey, contenedores y estación central de metro. Combate por escuadrones con bots aliados y enemigos.
           </p>
           <div className="mt-2.5 text-xs text-slate-400 font-mono-tabular">
-            Rust WebAssembly · Lua 5.4 · Blender GLB
+            Rust WebAssembly · Lua 5.5 · Blender GLB
           </div>
         </div>
       </div>

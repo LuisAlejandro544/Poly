@@ -1,8 +1,8 @@
 -- ============================================================================
--- Script Lua 5.4: Reglas de partida e IA de escuadrones para "Metropolitano"
+-- Script Lua 5.5: Reglas de partida e IA de escuadrones para "Metropolitano"
 -- ============================================================================
 
-MATCH_RULES = {
+global MATCH_RULES = {
   mapName = "Metropolitano",
   mapSubtitle = "Zona Cero · Asalto Urbano",
   mapModelUrl = "/models/metropolitano.glb",
@@ -15,7 +15,7 @@ MATCH_RULES = {
   botAccuracy = 0.46
 }
 
-function compute_match_rating(kills, deaths, headshots)
+global function compute_match_rating(kills, deaths, headshots)
   local ratio = kills / math.max(1, deaths)
   local bonus = headshots * 150
   return math.floor(kills * 100 + ratio * 250 + bonus)

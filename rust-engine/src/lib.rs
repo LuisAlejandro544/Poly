@@ -36,6 +36,12 @@ struct Bot {
     strafe_timer: f32,
     waypoint_x: f32,
     waypoint_z: f32,
+    last_threat_x: f32,
+    last_threat_z: f32,
+    memory_timer: f32,
+    under_fire_timer: f32,
+    mag_ammo: u8,
+    reload_timer: f32,
     state: u8,      // 0 = Idle, 1 = Run, 2 = Shoot, 3 = Dead
     kills: u32,
     shoot_anim_timer: f32,
@@ -235,6 +241,12 @@ impl TacticalWorld {
                 strafe_timer: 1.5,
                 waypoint_x: sx,
                 waypoint_z: 8.0,
+                last_threat_x: 0.0,
+                last_threat_z: 0.0,
+                memory_timer: 0.0,
+                under_fire_timer: 0.0,
+                mag_ammo: 30,
+                reload_timer: 0.0,
                 state: 1,
                 kills: 0,
                 shoot_anim_timer: 0.0,
@@ -262,6 +274,12 @@ impl TacticalWorld {
                 strafe_timer: 1.5,
                 waypoint_x: sx,
                 waypoint_z: -8.0,
+                last_threat_x: 0.0,
+                last_threat_z: 0.0,
+                memory_timer: 0.0,
+                under_fire_timer: 0.0,
+                mag_ammo: 30,
+                reload_timer: 0.0,
                 state: 1,
                 kills: 0,
                 shoot_anim_timer: 0.0,
@@ -657,6 +675,14 @@ impl TacticalWorld {
             if self.bots[i].shoot_anim_timer > 0.0 {
                 self.bots[i].shoot_anim_timer = (self.bots[i].shoot_anim_timer - dt).max(0.0);
             }
+            self.bots[i].under_fire_timer = (self.bots[i].under_fire_timer - dt).max(0.0);
+            self.bots[i].memory_timer = (self.bots[i].memory_timer - dt).max(0.0);
+            if self.bots[i].reload_timer > 0.0 {
+                self.bots[i].reload_timer -= dt;
+                if self.bots[i].reload_timer <= 0.0 {
+                    self.bots[i].mag_ammo = 30;
+                }
+            }
 
             let my_team = self.bots[i].team;
             let bx = self.bots[i].x;
@@ -670,7 +696,7 @@ impl TacticalWorld {
                 let dx = self.player_x - bx;
                 let dz = self.player_z - bz;
                 let d = (dx * dx + dz * dz).sqrt();
-                if d < 48.0 && self.has_line_of_sight(bx, 1.4, bz, self.player_x, self.player_y + 1.35, self.player_z) {
+                if d < 52.0 && self.has_line_of_sight(bx, 1.4, bz, self.player_x, self.player_y + 1.35, self.player_z) {
                     best_los_dist = d;
                     best_target = Some((-1, self.player_x, self.player_z, d));
                 }
@@ -683,31 +709,33 @@ impl TacticalWorld {
                 let dx = self.bots[j].x - bx;
                 let dz = self.bots[j].z - bz;
                 let d = (dx * dx + dz * dz).sqrt();
-                if d < best_los_dist && d < 48.0 && self.has_line_of_sight(bx, 1.4, bz, self.bots[j].x, 1.35, self.bots[j].z) {
+                if d < best_los_dist && d < 52.0 && self.has_line_of_sight(bx, 1.4, bz, self.bots[j].x, 1.35, self.bots[j].z) {
                     best_los_dist = d;
                     best_target = Some((j as i32, self.bots[j].x, self.bots[j].z, d));
                 }
             }
 
-            // Decisión de movimiento según rol y objetivo
+            // Decisión táctica: interiores de casas, puertas, coberturas y flancos
+            const TACTICAL_NODES: [(f32, f32); 16] = [
+                (-22.0, 14.0), (-15.1, 14.0), (22.0, 14.0), (15.1, 14.0),
+                (-22.0, -14.0), (-15.1, -14.0), (22.0, -14.0), (15.1, -14.0),
+                (-31.5, 0.0), (31.5, 0.0), (0.0, 7.2), (0.0, -7.2),
+                (-8.5, 11.8), (8.5, 11.8), (-8.5, -11.8), (8.5, -11.8),
+            ];
             let role = self.bots[i].role;
             self.bots[i].strafe_timer -= dt;
             if self.bots[i].strafe_timer <= 0.0 {
-                self.bots[i].strafe_timer = 1.2 + self.next_rand() * 1.4;
+                self.bots[i].strafe_timer = 1.1 + self.next_rand() * 1.3;
                 self.bots[i].strafe_dir = -self.bots[i].strafe_dir;
-                // Actualizar waypoint táctico hacia centro o flancos de Metropolitano
-                let lane_x = match role {
-                    1 => if self.bots[i].id % 2 == 0 { 16.5 } else { -16.5 },
-                    2 => if self.bots[i].id % 2 == 0 { 8.0 } else { -8.0 },
-                    _ => (self.next_rand() - 0.5) * 14.0,
-                };
-                let lane_z = if my_team == 0 {
-                    -4.0 - self.next_rand() * 12.0
-                } else {
-                    4.0 + self.next_rand() * 12.0
-                };
-                self.bots[i].waypoint_x = lane_x;
-                self.bots[i].waypoint_z = lane_z;
+                let node_idx = ((self.next_rand() * (TACTICAL_NODES.len() as f32)) as usize)
+                    .min(TACTICAL_NODES.len() - 1);
+                let (mut wx, mut wz) = TACTICAL_NODES[node_idx];
+                if role == 1 {
+                    wx = if self.bots[i].id % 2 == 0 { 22.0 } else { -22.0 };
+                    wz = if my_team == 0 { -14.0 } else { 14.0 };
+                }
+                self.bots[i].waypoint_x = wx;
+                self.bots[i].waypoint_z = wz;
             }
 
             let mut move_x = 0.0;

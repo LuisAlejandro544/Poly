@@ -1,19 +1,51 @@
 /**
- * Motor de audio procedural Web Audio API (cero archivos externos).
- * Sintetiza disparos diferenciados de AK-47 (7.62mm grave con eco urbano) y
- * Glock 18 (9mm seco y rápido), tintineo metálico de casquillos de latón al caer
- * al asfalto, fases mecánicas de recarga, impactos, headshots, pasos y sonidos de UI.
+ * Motor de audio basado en muestras reales (.ogg CC0) decodificadas con Web Audio API.
+ * Carga muestras dedicadas de disparo y recarga para AK-47 (7.62mm) y Glock 18 (9mm),
+ * casquillos metálicos, impactos, headshots, pasos y clics tácticos de interfaz,
+ * con atenuación por distancia y paneo estéreo posicional 3D para disparos de bots.
  */
+
+export type SoundEffectKey =
+  | 'ak47_shot'
+  | 'pistol_9mm_shot'
+  | 'ak47_reload'
+  | 'pistol_reload'
+  | 'ak47_click'
+  | 'casing_clink'
+  | 'hit_body'
+  | 'headshot_ping'
+  | 'player_hurt'
+  | 'footstep_01'
+  | 'footstep_02'
+  | 'ui_click';
+
+const SOUND_PATHS: Record<SoundEffectKey, string> = {
+  ak47_shot: '/audio/ak47_shot.ogg',
+  pistol_9mm_shot: '/audio/pistol_9mm_shot.ogg',
+  ak47_reload: '/audio/ak47_reload.ogg',
+  pistol_reload: '/audio/pistol_reload.ogg',
+  ak47_click: '/audio/ak47_click.ogg',
+  casing_clink: '/audio/casing_clink.ogg',
+  hit_body: '/audio/hit_body.ogg',
+  headshot_ping: '/audio/headshot_ping.ogg',
+  player_hurt: '/audio/player_hurt.ogg',
+  footstep_01: '/audio/footstep_01.ogg',
+  footstep_02: '/audio/footstep_02.ogg',
+  ui_click: '/audio/ui_click.ogg',
+};
 
 class TacticalSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
+  private rawBuffers = new Map<SoundEffectKey, ArrayBuffer>();
+  private decodedBuffers = new Map<SoundEffectKey, AudioBuffer>();
+  private fetchPromise: Promise<void> | null = null;
+  private decodePromise: Promise<void> | null = null;
   private muted = false;
   private volume = 0.75;
+  private stepParity = false;
 
   private ensureContext(): AudioContext | null {
-    if (this.muted) return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -21,9 +53,8 @@ class TacticalSoundEngine {
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.volume;
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
       this.masterGain.connect(this.ctx.destination);
-      this.noiseBuffer = this.buildNoiseBuffer(this.ctx, 1.5);
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -31,18 +62,61 @@ class TacticalSoundEngine {
     return this.ctx;
   }
 
-  private buildNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
-    const length = Math.floor(ctx.sampleRate * seconds);
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+  /**
+   * Descarga y almacena los archivos .ogg en memoria para decodificación instantánea.
+   */
+  public async preloadSounds(): Promise<void> {
+    if (!this.fetchPromise) {
+      this.fetchPromise = (async () => {
+        const entries = Object.entries(SOUND_PATHS) as Array<[SoundEffectKey, string]>;
+        await Promise.all(
+          entries.map(async ([key, url]) => {
+            try {
+              const res = await fetch(url);
+              if (!res.ok) return;
+              const arr = await res.arrayBuffer();
+              this.rawBuffers.set(key, arr);
+            } catch {
+              // Ignorar error de red puntual para no bloquear la carga del motor
+            }
+          })
+        );
+      })();
     }
-    return buffer;
+    await this.fetchPromise;
+    await this.decodePendingBuffers();
+  }
+
+  private async decodePendingBuffers(): Promise<void> {
+    const ctx = this.ensureContext();
+    if (!ctx || this.rawBuffers.size === 0) return;
+
+    if (!this.decodePromise) {
+      this.decodePromise = (async () => {
+        const tasks: Array<Promise<void>> = [];
+        this.rawBuffers.forEach((raw, key) => {
+          if (this.decodedBuffers.has(key)) return;
+          const copy = raw.slice(0);
+          tasks.push(
+            ctx
+              .decodeAudioData(copy)
+              .then((decoded) => {
+                this.decodedBuffers.set(key, decoded);
+              })
+              .catch(() => {})
+          );
+        });
+        await Promise.all(tasks);
+      })().finally(() => {
+        this.decodePromise = null;
+      });
+    }
+    await this.decodePromise;
   }
 
   public unlock() {
     this.ensureContext();
+    void this.preloadSounds();
   }
 
   public setMuted(muted: boolean) {
@@ -67,165 +141,143 @@ class TacticalSoundEngine {
     return this.volume;
   }
 
-  /**
-   * Disparo del jugador o de un bot (con atenuación 3D por distancia).
-   */
-  public playGunshot(profile: 'rifle_762' | 'pistol_9mm', distance = 0) {
+  private playBuffer(
+    key: SoundEffectKey,
+    options: {
+      gain?: number;
+      playbackRate?: number;
+      delaySec?: number;
+      pan?: number;
+      maxDurationSec?: number;
+    } = {}
+  ) {
+    if (this.muted) return;
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
+    if (!ctx || !this.masterGain) return;
 
-    const attenuation = distance <= 1 ? 1.0 : Math.max(0.04, 1 / (1 + distance * 0.14));
-    if (attenuation <= 0.05) return;
-
-    const now = ctx.currentTime;
-    const pitchJitter = 0.94 + Math.random() * 0.12;
-    const isRifle = profile === 'rifle_762';
-
-    // 1. Golpe balístico sub-grave (pecho)
-    const osc = ctx.createOscillator();
-    const oscGain = ctx.createGain();
-    osc.type = isRifle ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime((isRifle ? 165 : 230) * pitchJitter, now);
-    osc.frequency.exponentialRampToValueAtTime(38, now + (isRifle ? 0.11 : 0.07));
-    oscGain.gain.setValueAtTime((isRifle ? 0.55 : 0.36) * attenuation, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + (isRifle ? 0.14 : 0.085));
-    osc.connect(oscGain).connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.15);
-
-    // 2. Estallido de pólvora filtrado + cola urbana
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.noiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime((isRifle ? 1350 : 1950) * pitchJitter, now);
-    filter.frequency.exponentialRampToValueAtTime(isRifle ? 260 : 420, now + (isRifle ? 0.24 : 0.13));
-    filter.Q.value = isRifle ? 0.75 : 0.95;
-
-    const noiseGain = ctx.createGain();
-    noiseGain.gain.setValueAtTime((isRifle ? 0.85 : 0.58) * attenuation, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + (isRifle ? 0.28 : 0.15));
-
-    noise.connect(filter).connect(noiseGain).connect(this.masterGain);
-    noise.start(now);
-    noise.stop(now + 0.3);
-
-    // 3. Chasquido metálico del cerrojo/corredera y tintineo de casquillo (solo jugador cercano)
-    if (distance <= 1) {
-      this.playMechanicalClick(now + 0.025, isRifle ? 2600 : 3400, 0.09);
-      this.playCasingClink(now + 0.31 + Math.random() * 0.07);
+    const buffer = this.decodedBuffers.get(key);
+    if (!buffer) {
+      if (this.rawBuffers.size > 0) {
+        void this.decodePendingBuffers();
+      } else {
+        void this.preloadSounds();
+      }
+      return;
     }
-  }
 
-  private playMechanicalClick(when: number, freq: number, gainAmp: number) {
-    if (!this.ctx || !this.masterGain) return;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(freq, when);
-    osc.frequency.exponentialRampToValueAtTime(freq * 0.45, when + 0.025);
-    g.gain.setValueAtTime(gainAmp, when);
-    g.gain.exponentialRampToValueAtTime(0.001, when + 0.03);
-    osc.connect(g).connect(this.masterGain);
-    osc.start(when);
-    osc.stop(when + 0.035);
-  }
+    const now = ctx.currentTime + (options.delaySec ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = options.playbackRate ?? 1.0;
 
-  private playCasingClink(when: number) {
-    if (!this.ctx || !this.masterGain) return;
-    const baseFreq = 4200 + Math.random() * 900;
-    for (let bounce = 0; bounce < 2; bounce++) {
-      const t = when + bounce * 0.095;
-      const osc = this.ctx.createOscillator();
-      const g = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(baseFreq * (1 + bounce * 0.08), t);
-      g.gain.setValueAtTime(0.055 / (bounce + 1), t);
-      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.065);
-      osc.connect(g).connect(this.masterGain);
-      osc.start(t);
-      osc.stop(t + 0.07);
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = options.gain ?? 1.0;
+
+    if (typeof options.pan === 'number' && Math.abs(options.pan) > 0.02 && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, options.pan));
+      src.connect(gainNode).connect(panner).connect(this.masterGain);
+    } else {
+      src.connect(gainNode).connect(this.masterGain);
+    }
+
+    if (options.maxDurationSec && options.maxDurationSec > 0) {
+      src.start(now, 0, options.maxDurationSec);
+    } else {
+      src.start(now);
     }
   }
 
   /**
-   * Secuencia de audio mecánica sincronizada con la animación de recarga de Blender.
+   * Disparo real del arma (AK-47 7.62mm o Glock 18 9mm) con atenuación 3D y paneo estéreo.
+   */
+  public playGunshot(profile: 'rifle_762' | 'pistol_9mm', distance = 0, pan = 0) {
+    const attenuation = distance <= 1 ? 1.0 : Math.max(0.05, 1 / (1 + distance * 0.13));
+    if (attenuation <= 0.06) return;
+
+    const isRifle = profile === 'rifle_762';
+    const key: SoundEffectKey = isRifle ? 'ak47_shot' : 'pistol_9mm_shot';
+    const rateJitter = (isRifle ? 0.96 : 1.06) + Math.random() * 0.08;
+
+    this.playBuffer(key, {
+      gain: (isRifle ? 0.92 : 0.78) * attenuation,
+      playbackRate: rateJitter,
+      pan: distance <= 1 ? 0 : pan,
+    });
+
+    // Tintineo metálico real de casquillo cayendo al suelo para disparos del jugador
+    if (distance <= 1) {
+      this.playBuffer('casing_clink', {
+        gain: 0.14,
+        playbackRate: 1.45 + Math.random() * 0.35,
+        delaySec: 0.28 + Math.random() * 0.08,
+        pan: 0.38,
+        maxDurationSec: 0.24,
+      });
+    }
+  }
+
+  /**
+   * Sonido real de recarga sincronizado por arma.
    */
   public playReloadSequence(weaponId: 'ak47' | 'glock18') {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
     if (weaponId === 'ak47') {
-      // Liberación de cargador -> extracción -> golpe de inserción -> cerrojo atrás y adelante
-      this.playMechanicalClick(now + 0.28, 1400, 0.14);
-      this.playMechanicalClick(now + 0.52, 950, 0.12);
-      this.playMechanicalClick(now + 1.25, 1650, 0.18);
-      this.playMechanicalClick(now + 1.68, 2300, 0.16);
-      this.playMechanicalClick(now + 1.84, 2900, 0.20);
+      this.playBuffer('ak47_reload', { gain: 0.72, playbackRate: 0.98 });
     } else {
-      // Botón cargador -> caída -> encaje -> corredera
-      this.playMechanicalClick(now + 0.18, 1900, 0.12);
-      this.playMechanicalClick(now + 0.98, 2100, 0.17);
-      this.playMechanicalClick(now + 1.26, 3100, 0.18);
-      this.playMechanicalClick(now + 1.38, 3600, 0.16);
+      this.playBuffer('pistol_reload', { gain: 0.68, playbackRate: 1.08 });
     }
+  }
+
+  /**
+   * Clic mecánico real de gatillo en seco o cambio de arma.
+   */
+  public playWeaponSwitch() {
+    this.playBuffer('ak47_click', {
+      gain: 0.38,
+      playbackRate: 1.15,
+      maxDurationSec: 0.25,
+    });
   }
 
   public playHitmarker(headshot: boolean) {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = headshot ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(headshot ? 1950 : 1100, now);
-    osc.frequency.exponentialRampToValueAtTime(headshot ? 2600 : 720, now + 0.055);
-    g.gain.setValueAtTime(headshot ? 0.22 : 0.14, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
-    osc.connect(g).connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.07);
+    if (headshot) {
+      this.playBuffer('headshot_ping', {
+        gain: 0.55,
+        playbackRate: 1.55,
+        maxDurationSec: 0.22,
+      });
+    } else {
+      this.playBuffer('hit_body', {
+        gain: 0.42,
+        playbackRate: 1.25 + Math.random() * 0.12,
+        maxDurationSec: 0.18,
+      });
+    }
   }
 
   public playPlayerHurt() {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(115, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
-    g.gain.setValueAtTime(0.32, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    osc.connect(g).connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.17);
+    this.playBuffer('player_hurt', {
+      gain: 0.62,
+      playbackRate: 0.9 + Math.random() * 0.1,
+      maxDurationSec: 0.28,
+    });
   }
 
   public playFootstep() {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || !this.noiseBuffer) return;
-    const now = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 340 + Math.random() * 120;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.09, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    src.connect(filter).connect(g).connect(this.masterGain);
-    src.start(now);
-    src.stop(now + 0.09);
+    this.stepParity = !this.stepParity;
+    this.playBuffer(this.stepParity ? 'footstep_01' : 'footstep_02', {
+      gain: 0.18,
+      playbackRate: 1.18 + Math.random() * 0.16,
+      maxDurationSec: 0.16,
+    });
   }
 
   public playUiClick(accent = false) {
-    const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain) return;
-    const now = ctx.currentTime;
-    this.playMechanicalClick(now, accent ? 1600 : 1100, 0.08);
+    this.playBuffer('ui_click', {
+      gain: accent ? 0.34 : 0.24,
+      playbackRate: accent ? 1.18 : 0.95,
+      maxDurationSec: 0.15,
+    });
   }
 }
 

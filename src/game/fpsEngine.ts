@@ -1,10 +1,10 @@
 /**
- * Motor 3D principal del FPS táctico (Three.js + Rust WebAssembly + Blender GLB + Lua 5.4).
+ * Motor 3D principal del FPS táctico (Three.js + Rust WebAssembly + Blender GLB + Lua 5.5).
  *
  * Responsabilidades:
  * - Inicializar WebGLRenderer con detección de Software WebGL (SwiftShader) y RoomEnvironment PBR.
  * - Cargar el mapa Metropolitano, armas AK-47 y Glock 18, casquillos y bots desde los .glb de Blender.
- * - Ejecutar la simulación física, colisiones AABB, balística e IA de bots en Rust WASM cada frame.
+ * - Ejecutar físicas de jugador, colisiones AABB y casquillos en Rust WASM y la IA táctica A* en tiempo real.
  * - Reproducir animaciones NLA de Blender (Idle, Fire, Reload, Draw, Run, Shoot, Death).
  * - Gestionar fogonazos, expulsión física de casquillos de latón, trazadoras e impactos sin GC.
  * - Soportar modos: Flyover de Título, Inspección en Armería y Combate en Primera Persona.
@@ -17,6 +17,7 @@ import initWasm, { TacticalWorld } from '../wasm/pkg/tactical_core.js';
 import collidersData from './metropolitanoColliders.json';
 import { loadAllBlenderAssets, cloneBlenderObject, type BlenderAssetBundle } from './blenderAssetLoader';
 import { initLuaRuntime, type LuaRuntimeState, type WeaponId, type WeaponSpec } from '../lua/luaRuntime';
+import { TacticalAiManager, type ColliderBox } from './tacticalAi';
 import {
   applyReloadComplete,
   canStartReload,
@@ -144,7 +145,20 @@ export class FpsEngine {
   private hudEmitTimer = 0;
   private killFeed: KillFeedItem[] = [];
   private nextKillId = 1;
-  private lastBotScoresSnapshot = { kills: 0, deaths: 0 };
+
+  // IA táctica A* y estado de marcador/salud sincronizado
+  private aiManager = new TacticalAiManager(collidersData as ColliderBox[]);
+  private playerHp = 100;
+  private playerAlive = true;
+  private playerRespawn = 0;
+  private playerKills = 0;
+  private playerDeaths = 0;
+  private playerHeadshots = 0;
+  private alliedScore = 0;
+  private hostileScore = 0;
+  private matchTime = 0;
+  private matchOver = false;
+  private winnerTeam: 'ally' | 'hostile' | null = null;
 
   private ammoState: Record<WeaponId, WeaponAmmoState> = {
     ak47: { mag: 30, reserve: 150 },
@@ -317,7 +331,7 @@ export class FpsEngine {
   }
 
   /**
-   * Inicializa Rust WASM, Lua 5.4 VM y carga todos los modelos .glb generados en Blender.
+   * Inicializa Rust WASM, Lua 5.5 VM, muestras de audio y modelos .glb de Blender.
    */
   public async initializeCoreAssets(): Promise<void> {
     if (this.initialized || this.initializing) return;
@@ -327,16 +341,20 @@ export class FpsEngine {
       this.onLoadProgress({
         percent: 8,
         stageLabel: 'Inicializando WebAssembly de Rust',
-        detailLabel: 'Cargando motor de colisiones, balística e IA táctica...',
+        detailLabel: 'Cargando motor de colisiones AABB, físicas y raycasting...',
       });
       await initWasm();
 
       this.onLoadProgress({
-        percent: 22,
-        stageLabel: 'Iniciando Máquina Virtual Lua 5.4',
+        percent: 20,
+        stageLabel: 'Iniciando Máquina Virtual Lua 5.5',
         detailLabel: 'Evaluando scripts /scripts/weapons.lua y match_rules.lua...',
       });
-      this.luaRuntime = await initLuaRuntime();
+      const [luaRuntime] = await Promise.all([
+        initLuaRuntime(),
+        soundEngine.preloadSounds(),
+      ]);
+      this.luaRuntime = luaRuntime;
 
       this.assets = await loadAllBlenderAssets((frac, label) => {
         this.onLoadProgress({
@@ -568,7 +586,9 @@ export class FpsEngine {
     this.botRigs.forEach((rig) => this.scene.remove(rig.group));
     this.botRigs.clear();
 
-    this.world.reset_match(allies, hostiles, this.settings.targetScore, rules.botAccuracy);
+    this.world.reset_match(0, 0, this.settings.targetScore, rules.botAccuracy);
+    this.aiManager.resetMatch(allies, hostiles);
+
     this.yaw = 0;
     this.pitch = 0;
     this.recoilPitch = 0;
@@ -580,7 +600,18 @@ export class FpsEngine {
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.killFeed = [];
-    this.lastBotScoresSnapshot = { kills: 0, deaths: 0 };
+
+    this.playerHp = 100;
+    this.playerAlive = true;
+    this.playerRespawn = 0;
+    this.playerKills = 0;
+    this.playerDeaths = 0;
+    this.playerHeadshots = 0;
+    this.alliedScore = 0;
+    this.hostileScore = 0;
+    this.matchTime = 0;
+    this.matchOver = false;
+    this.winnerTeam = null;
 
     const ak = this.luaRuntime.weapons.ak47;
     const g18 = this.luaRuntime.weapons.glock18;
@@ -685,7 +716,7 @@ export class FpsEngine {
       }
     }
     if (!silent) {
-      soundEngine.playUiClick(false);
+      soundEngine.playWeaponSwitch();
     }
   }
 
@@ -961,7 +992,19 @@ export class FpsEngine {
     const effectiveYaw = this.yaw + this.recoilYaw;
     this.world.set_player_look(effectiveYaw, effectivePitch);
 
-    this.world.step_player(moveFwd, moveRight, sprint, jump, dt);
+    this.matchTime += dt;
+    if (!this.playerAlive) {
+      this.playerRespawn -= dt;
+      if (this.playerRespawn <= 0) {
+        this.playerAlive = true;
+        this.playerHp = 100;
+        this.world.reset_match(0, 0, this.settings.targetScore, this.luaRuntime.matchRules.botAccuracy);
+        this.yaw = 0;
+        this.pitch = 0;
+      }
+    } else {
+      this.world.step_player(moveFwd, moveRight, sprint, jump, dt);
+    }
     this.world.step_simulation(dt);
 
     // Suavizado de retorno de retroceso
@@ -970,7 +1013,7 @@ export class FpsEngine {
     this.recoilBloom = THREE.MathUtils.damp(this.recoilBloom, 0, 10, dt);
 
     const isMoving = Math.abs(moveFwd) > 0.1 || Math.abs(moveRight) > 0.1;
-    const playerAlive = this.world.player_alive();
+    const playerAlive = this.playerAlive;
 
     // 2. Actualizar cámara en primera persona
     const px = this.world.player_x();
@@ -1062,13 +1105,22 @@ export class FpsEngine {
       }
     }
 
-    // 4. Sincronizar bots, eventos de combate y casquillos de Rust WASM
-    this.syncBotsFromWasm(dt);
-    this.processWasmEvents(px, pz);
+    // 4. Actualizar IA táctica A*, sincronizar bots, eventos de combate y casquillos
+    const aiEvents = this.aiManager.step(
+      dt,
+      px,
+      py,
+      pz,
+      this.playerAlive,
+      this.luaRuntime.matchRules.botAccuracy,
+      this.luaRuntime.matchRules.respawnDelay
+    );
+    this.syncBotsFromAi(dt);
+    this.processAiEvents(aiEvents, px, pz, effectiveYaw);
     this.stepCasingsVisual(dt);
 
     // Verificar fin de partida
-    if (this.world.match_over()) {
+    if (this.matchOver) {
       this.emitHudSnapshot();
       this.setScreenState('gameover');
       return;
@@ -1100,11 +1152,49 @@ export class FpsEngine {
   }
 
   private executePlayerShot(spec: WeaponSpec, rig: WeaponInstanceRig | undefined, isMoving: boolean, isAds: boolean) {
-    if (!this.world) return;
+    if (!this.world || !this.luaRuntime) return;
     this.shotsFired += 1;
 
     const spread = computeWeaponSpread(spec, isMoving, isAds, this.recoilBloom);
     const res = this.world.fire_player_shot(spread, spec.damage, spec.headshotMultiplier);
+
+    const px = this.world.player_x();
+    const py = this.world.player_y() + 1.54;
+    const pz = this.world.player_z();
+    const worldHx = res[1];
+    const worldHy = res[2];
+    const worldHz = res[3];
+    const worldDist = Math.hypot(worldHx - px, worldHy - py, worldHz - pz);
+
+    let finalHitType: number = res[0];
+    let hx = worldHx;
+    let hy = worldHy;
+    let hz = worldHz;
+    let killedBotId = 0;
+
+    if (worldDist > 0.05) {
+      const botRes = this.aiManager.raycastPlayerShot(
+        px,
+        py,
+        pz,
+        (worldHx - px) / worldDist,
+        (worldHy - py) / worldDist,
+        (worldHz - pz) / worldDist,
+        worldDist,
+        spec.damage,
+        spec.headshotMultiplier
+      );
+      if (botRes.hitType >= 2) {
+        finalHitType = botRes.hitType;
+        hx = botRes.hx;
+        hy = botRes.hy;
+        hz = botRes.hz;
+        killedBotId = botRes.killedBotId;
+      }
+    }
+
+    // Notificar acústicamente a bots cercanos sobre el disparo del jugador
+    this.aiManager.notifyGunshot(px, pz, 0, 26);
 
     // Retroceso y dispersión progresiva
     this.recoilPitch += spec.recoilPitch * (isAds ? 0.65 : 1.0);
@@ -1125,13 +1215,9 @@ export class FpsEngine {
 
       // Trazadora desde la boca del arma hasta el punto de impacto
       rig.muzzlePoint.getWorldPosition(_vecA);
-      const hitType = res[0];
-      const hx = res[1];
-      const hy = res[2];
-      const hz = res[3];
-      if (hitType > 0) {
+      if (finalHitType > 0) {
         this.spawnTracer(_vecA.x, _vecA.y, _vecA.z, hx, hy, hz);
-        this.spawnImpactBurst(hx, hy, hz, hitType >= 2 ? 0xef4444 : 0xd6c7b2);
+        this.spawnImpactBurst(hx, hy, hz, finalHitType >= 2 ? 0xef4444 : 0xd6c7b2);
       }
 
       // Expulsar casquillo físico por EjectionPort hacia la derecha (+X en cámara)
@@ -1141,18 +1227,34 @@ export class FpsEngine {
       this.world.spawn_casing(_vecB.x, _vecB.y, _vecB.z, _vecC.x, _vecC.y, _vecC.z);
     }
 
-    const hitType = res[0];
-    if (hitType >= 2) {
+    if (finalHitType >= 2) {
       this.shotsHit += 1;
-      const isHead = hitType === 3;
+      const isHead = finalHitType === 3;
       this.hitmarkerKind = isHead ? 'head' : 'body';
       this.hitmarkerTimer = 0.18;
       soundEngine.playHitmarker(isHead);
 
-      const killedId = res[7];
-      if (killedId > 0) {
-        this.pushKillFeed('TÚ', `Hostil #${Math.round(killedId)}`, spec.name, 'ally', isHead);
+      if (killedBotId > 0) {
+        const killedBot = this.aiManager.bots.find((b) => b.id === killedBotId);
+        if (killedBot) {
+          killedBot.respawnTimer = this.luaRuntime.matchRules.respawnDelay;
+        }
+        this.playerKills += 1;
+        if (isHead) this.playerHeadshots += 1;
+        this.alliedScore += 1;
+        this.checkMatchWin();
+        this.pushKillFeed('TÚ', `Hostil #${killedBotId}`, spec.name, 'ally', isHead);
       }
+    }
+  }
+
+  private checkMatchWin() {
+    if (this.alliedScore >= this.settings.targetScore) {
+      this.matchOver = true;
+      this.winnerTeam = 'ally';
+    } else if (this.hostileScore >= this.settings.targetScore) {
+      this.matchOver = true;
+      this.winnerTeam = 'hostile';
     }
   }
 
@@ -1174,36 +1276,22 @@ export class FpsEngine {
     }
   }
 
-  private syncBotsFromWasm(dt: number) {
-    if (!this.world) return;
-    const data = this.world.get_bot_data();
-    const count = Math.floor(data.length / 8);
-
-    for (let i = 0; i < count; i++) {
-      const b = i * 8;
-      const id = Math.round(data[b]);
-      const team = data[b + 1] > 0.5 ? 1 : 0;
-      const x = data[b + 2];
-      const y = data[b + 3];
-      const z = data[b + 4];
-      const yaw = data[b + 5];
-      const stateCode = Math.round(data[b + 6]);
-      const hp = data[b + 7];
-
-      const rig = this.ensureBotRig(id, team);
+  private syncBotsFromAi(dt: number) {
+    for (const bot of this.aiManager.bots) {
+      const rig = this.ensureBotRig(bot.id, bot.team);
       if (!rig) continue;
 
-      if (hp < -1.5) {
+      if (!bot.alive && bot.deathTimer <= 0) {
         rig.group.visible = false;
         continue;
       }
 
       rig.group.visible = true;
-      rig.group.position.set(x, y, z);
-      rig.group.rotation.y = yaw;
+      rig.group.position.set(bot.x, bot.y, bot.z);
+      rig.group.rotation.y = bot.yaw;
 
       const desiredClip =
-        stateCode === 3 ? 'Death' : stateCode === 2 ? 'Shoot' : stateCode === 1 ? 'Run' : 'Idle';
+        bot.state === 3 ? 'Death' : bot.state === 2 ? 'Shoot' : bot.state === 1 ? 'Run' : 'Idle';
 
       if (rig.currentAnim !== desiredClip) {
         rig.clips[rig.currentAnim]?.fadeOut(0.12);
@@ -1223,53 +1311,54 @@ export class FpsEngine {
     }
   }
 
-  private processWasmEvents(px: number, pz: number) {
-    if (!this.world) return;
-    const ev = this.world.get_events();
-    for (let i = 0; i + 7 < ev.length; i += 8) {
-      const kind = ev[i];
-      if (kind === 1) {
-        // Disparo de bot: trazadora + fogonazo + sonido atenuado
-        const sx = ev[i + 1];
-        const sy = ev[i + 2];
-        const sz = ev[i + 3];
-        const ex = ev[i + 4];
-        const ey = ev[i + 5];
-        const ez = ev[i + 6];
-        this.spawnTracer(sx, sy, sz, ex, ey, ez);
+  private processAiEvents(
+    events: ReturnType<TacticalAiManager['step']>,
+    px: number,
+    pz: number,
+    playerYaw: number
+  ) {
+    const rightX = Math.cos(playerYaw);
+    const rightZ = -Math.sin(playerYaw);
 
-        const dist = Math.hypot(sx - px, sz - pz);
-        soundEngine.playGunshot('rifle_762', dist);
+    for (const shot of events.shots) {
+      this.spawnTracer(shot.sx, shot.sy, shot.sz, shot.ex, shot.ey, shot.ez);
+      const dx = shot.sx - px;
+      const dz = shot.sz - pz;
+      const dist = Math.hypot(dx, dz);
+      const pan = dist > 0.2 ? (dx * rightX + dz * rightZ) / dist : 0;
+      soundEngine.playGunshot('rifle_762', dist, pan);
 
-        // Encender fogonazo del bot más cercano al origen del disparo
-        this.botRigs.forEach((rig) => {
-          if (Math.hypot(rig.group.position.x - sx, rig.group.position.z - sz) < 1.0) {
-            rig.muzzleFlash.visible = true;
-            rig.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
-            rig.muzzleTimer = 0.05;
-          }
-        });
-      } else if (kind === 2) {
-        // Jugador herido
-        this.damageFlash = 0.9;
-        soundEngine.playPlayerHurt();
-      } else if (kind === 3) {
-        // Bot eliminó a bot
-        const killerId = Math.round(ev[i + 1]);
-        const victimId = Math.round(ev[i + 2]);
-        const killerTeam = ev[i + 3] > 0.5 ? 'hostile' : 'ally';
-        const killerLabel = killerTeam === 'ally' ? `Aliado #${killerId}` : `Hostil #${killerId}`;
-        const victimLabel = killerTeam === 'ally' ? `Hostil #${victimId}` : `Aliado #${victimId}`;
-        this.pushKillFeed(killerLabel, victimLabel, 'AK-47', killerTeam, false);
+      const rig = this.botRigs.get(shot.shooterId);
+      if (rig) {
+        rig.muzzleFlash.visible = true;
+        rig.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+        rig.muzzleTimer = 0.05;
       }
     }
 
-    const kills = this.world.player_kills();
-    const deaths = this.world.player_deaths();
-    if (deaths > this.lastBotScoresSnapshot.deaths) {
-      this.pushKillFeed('Escuadrón Hostil', 'TÚ', 'AK-47', 'hostile', false);
+    for (const dmgEv of events.playerDamageEvents) {
+      if (!this.playerAlive) continue;
+      this.playerHp = Math.max(0, this.playerHp - dmgEv.damage);
+      this.damageFlash = 0.9;
+      soundEngine.playPlayerHurt();
+
+      if (this.playerHp <= 0) {
+        this.playerHp = 0;
+        this.playerAlive = false;
+        this.playerRespawn = this.luaRuntime?.matchRules.respawnDelay ?? 3.2;
+        this.playerDeaths += 1;
+        this.hostileScore += 1;
+        this.checkMatchWin();
+        this.pushKillFeed(`Hostil #${dmgEv.killerBotId}`, 'TÚ', 'AK-47', 'hostile', false);
+      }
     }
-    this.lastBotScoresSnapshot = { kills, deaths };
+
+    for (const k of events.botKills) {
+      if (k.killerTeam === 'ally') this.alliedScore += 1;
+      else this.hostileScore += 1;
+      this.checkMatchWin();
+      this.pushKillFeed(k.killerLabel, k.victimLabel, 'AK-47', k.killerTeam, false);
+    }
   }
 
   private pushKillFeed(
@@ -1343,30 +1432,25 @@ export class FpsEngine {
   private emitHudSnapshot() {
     if (!this.world || !this.luaRuntime) return;
     const spec = this.luaRuntime.weapons[this.activeWeaponId];
-    const data = this.world.get_bot_data();
-    const blips: MinimapBlip[] = [];
-    for (let i = 0; i + 7 < data.length; i += 8) {
-      blips.push({
-        x: data[i + 2],
-        z: data[i + 4],
-        team: data[i + 1] > 0.5 ? 'hostile' : 'ally',
-        alive: data[i + 7] > 0,
-      });
-    }
+    const blips: MinimapBlip[] = this.aiManager.bots.map((bot) => ({
+      x: bot.x,
+      z: bot.z,
+      team: bot.team === 1 ? 'hostile' : 'ally',
+      alive: bot.alive,
+    }));
 
     const now = performance.now();
     this.killFeed = this.killFeed.filter((k) => now - k.timestamp < 5500);
 
-    const kills = this.world.player_kills();
-    const deaths = this.world.player_deaths();
-    const headshots = this.world.player_headshots();
-    const winnerRaw = this.world.winner_team();
+    const kills = this.playerKills;
+    const deaths = this.playerDeaths;
+    const headshots = this.playerHeadshots;
 
     this.onHudUpdate({
-      hp: Math.round(this.world.player_hp()),
+      hp: Math.round(this.playerHp),
       maxHp: 100,
-      alive: this.world.player_alive(),
-      respawnRemaining: Math.max(0, this.world.player_respawn()),
+      alive: this.playerAlive,
+      respawnRemaining: Math.max(0, this.playerRespawn),
       activeWeapon: this.activeWeaponId,
       weapons: {
         ak47: { ...this.ammoState.ak47 },
@@ -1378,10 +1462,10 @@ export class FpsEngine {
       crosshairSpread: computeWeaponSpread(spec, false, this.adsBlend > 0.5, this.recoilBloom),
       hitmarkerKind: this.hitmarkerKind,
       damageFlash: this.damageFlash,
-      alliedScore: this.world.allied_score(),
-      hostileScore: this.world.hostile_score(),
+      alliedScore: this.alliedScore,
+      hostileScore: this.hostileScore,
       targetScore: this.settings.targetScore,
-      matchTime: this.world.match_time(),
+      matchTime: this.matchTime,
       kills,
       deaths,
       headshots,
@@ -1393,7 +1477,7 @@ export class FpsEngine {
       blips,
       killFeed: [...this.killFeed],
       pointerLocked: this.pointerLocked,
-      winnerTeam: winnerRaw === 0 ? 'ally' : winnerRaw === 1 ? 'hostile' : null,
+      winnerTeam: this.winnerTeam,
       matchRating: this.luaRuntime.computeMatchRating(kills, deaths, headshots),
     });
   }

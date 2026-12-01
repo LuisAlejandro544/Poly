@@ -1,5 +1,5 @@
 /**
- * Pantalla de Ajustes del Motor y Editor en Vivo de Scripts Lua 5.4.
+ * Pantalla de Ajustes del Motor y Editor en Vivo de Scripts Lua 5.5.
  * Permite configurar sensibilidad, FOV, cantidad de bots, volumen,
  * modo de controles táctiles y modificar weapons.lua / match_rules.lua en caliente.
  */
@@ -37,7 +37,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     if (err) {
       setLuaMessage(`Error Lua: ${err}`);
     } else {
-      setLuaMessage('Scripts Lua 5.4 compilados y aplicados en el motor.');
+      setLuaMessage('Scripts Lua 5.5 compilados y aplicados en el motor.');
     }
   };
 
@@ -84,7 +84,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               }`}
             >
               <Code2 className="w-4 h-4" />
-              <span>SCRIPTS LUA 5.4</span>
+              <span>SCRIPTS LUA 5.5</span>
             </button>
           </div>
         </div>

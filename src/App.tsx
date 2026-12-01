@@ -207,7 +207,7 @@ export default function App() {
       setLoadProgress({
         percent: 55,
         stageLabel: 'Preparando Despliegue en Metropolitano',
-        detailLabel: 'Sincronizando modelos Blender, Rust WASM y Lua 5.4...',
+        detailLabel: 'Sincronizando modelos Blender, Rust WASM y Lua 5.5...',
       });
       await readyPromiseRef.current;
     } else {
