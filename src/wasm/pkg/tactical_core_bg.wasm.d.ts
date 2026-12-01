@@ -1,0 +1,33 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_tacticalworld_free: (a: number, b: number) => void;
+export const tacticalworld_add_collider: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const tacticalworld_allied_score: (a: number) => number;
+export const tacticalworld_clear_colliders: (a: number) => void;
+export const tacticalworld_fire_player_shot: (a: number, b: number, c: number, d: number) => [number, number];
+export const tacticalworld_get_bot_data: (a: number) => [number, number];
+export const tacticalworld_get_casing_data: (a: number) => [number, number];
+export const tacticalworld_get_events: (a: number) => [number, number];
+export const tacticalworld_hostile_score: (a: number) => number;
+export const tacticalworld_match_over: (a: number) => number;
+export const tacticalworld_match_time: (a: number) => number;
+export const tacticalworld_new: (a: number, b: number, c: number) => number;
+export const tacticalworld_player_alive: (a: number) => number;
+export const tacticalworld_player_deaths: (a: number) => number;
+export const tacticalworld_player_headshots: (a: number) => number;
+export const tacticalworld_player_hp: (a: number) => number;
+export const tacticalworld_player_kills: (a: number) => number;
+export const tacticalworld_player_respawn: (a: number) => number;
+export const tacticalworld_player_x: (a: number) => number;
+export const tacticalworld_player_y: (a: number) => number;
+export const tacticalworld_player_z: (a: number) => number;
+export const tacticalworld_reset_match: (a: number, b: number, c: number, d: number, e: number) => void;
+export const tacticalworld_set_player_look: (a: number, b: number, c: number) => void;
+export const tacticalworld_spawn_casing: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+export const tacticalworld_step_player: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const tacticalworld_step_simulation: (a: number, b: number) => void;
+export const tacticalworld_winner_team: (a: number) => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_start: () => void;

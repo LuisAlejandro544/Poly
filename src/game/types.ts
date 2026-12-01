@@ -1,0 +1,96 @@
+/**
+ * Tipos centrales del motor de juego y estados de interfaz.
+ */
+
+import type { WeaponId } from '../lua/luaRuntime';
+
+export type ScreenState =
+  | 'title'
+  | 'armory'
+  | 'settings'
+  | 'loading'
+  | 'playing'
+  | 'paused'
+  | 'gameover';
+
+export type TouchMode = 'auto' | 'always' | 'off';
+
+export interface GameSettings {
+  sensitivity: number;
+  fov: number;
+  botsPerTeam: number;
+  targetScore: number;
+  volume: number;
+  touchMode: TouchMode;
+}
+
+export interface WeaponAmmoState {
+  mag: number;
+  reserve: number;
+}
+
+export interface KillFeedItem {
+  id: number;
+  killer: string;
+  victim: string;
+  weapon: string;
+  killerTeam: 'ally' | 'hostile';
+  headshot: boolean;
+  timestamp: number;
+}
+
+export interface MinimapBlip {
+  x: number;
+  z: number;
+  team: 'ally' | 'hostile';
+  alive: boolean;
+}
+
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  respawnRemaining: number;
+  activeWeapon: WeaponId;
+  weapons: Record<WeaponId, WeaponAmmoState>;
+  reloading: boolean;
+  reloadProgress: number;
+  ads: boolean;
+  crosshairSpread: number;
+  hitmarkerKind: 'none' | 'body' | 'head';
+  damageFlash: number;
+  alliedScore: number;
+  hostileScore: number;
+  targetScore: number;
+  matchTime: number;
+  kills: number;
+  deaths: number;
+  headshots: number;
+  shotsFired: number;
+  shotsHit: number;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  blips: MinimapBlip[];
+  killFeed: KillFeedItem[];
+  pointerLocked: boolean;
+  winnerTeam: 'ally' | 'hostile' | null;
+  matchRating: number;
+}
+
+export interface LoadProgressState {
+  percent: number;
+  stageLabel: string;
+  detailLabel: string;
+}
+
+export interface VirtualInputState {
+  moveX: number; // -1 izquierda, +1 derecha
+  moveY: number; // -1 atrás, +1 adelante
+  sprint: boolean;
+  jumpQueued: boolean;
+  firing: boolean;
+  ads: boolean;
+  reloadQueued: boolean;
+  switchWeaponQueued: WeaponId | null;
+}

@@ -1,0 +1,416 @@
+[
+  {
+    "minX": -27.5,
+    "minY": 0.0,
+    "minZ": 7.725,
+    "maxX": -16.5,
+    "maxY": 3.6,
+    "maxZ": 8.275,
+    "tag": "building"
+  },
+  {
+    "minX": -27.5,
+    "minY": 0.0,
+    "minZ": 19.725,
+    "maxX": -16.5,
+    "maxY": 3.6,
+    "maxZ": 20.275,
+    "tag": "building"
+  },
+  {
+    "minX": -16.775,
+    "minY": 0.0,
+    "minZ": 15.3,
+    "maxX": -16.225,
+    "maxY": 3.6,
+    "maxZ": 20.0,
+    "tag": "building"
+  },
+  {
+    "minX": -16.775,
+    "minY": 0.0,
+    "minZ": 8.0,
+    "maxX": -16.225,
+    "maxY": 3.6,
+    "maxZ": 12.7,
+    "tag": "building"
+  },
+  {
+    "minX": -27.775,
+    "minY": 0.0,
+    "minZ": 8.0,
+    "maxX": -27.225,
+    "maxY": 3.6,
+    "maxZ": 20.0,
+    "tag": "building"
+  },
+  {
+    "minX": 16.5,
+    "minY": 0.0,
+    "minZ": 7.725,
+    "maxX": 27.5,
+    "maxY": 3.6,
+    "maxZ": 8.275,
+    "tag": "building"
+  },
+  {
+    "minX": 16.5,
+    "minY": 0.0,
+    "minZ": 19.725,
+    "maxX": 27.5,
+    "maxY": 3.6,
+    "maxZ": 20.275,
+    "tag": "building"
+  },
+  {
+    "minX": 27.225,
+    "minY": 0.0,
+    "minZ": 8.0,
+    "maxX": 27.775,
+    "maxY": 3.6,
+    "maxZ": 20.0,
+    "tag": "building"
+  },
+  {
+    "minX": 16.225,
+    "minY": 0.0,
+    "minZ": 15.3,
+    "maxX": 16.775,
+    "maxY": 3.6,
+    "maxZ": 20.0,
+    "tag": "building"
+  },
+  {
+    "minX": 16.225,
+    "minY": 0.0,
+    "minZ": 8.0,
+    "maxX": 16.775,
+    "maxY": 3.6,
+    "maxZ": 12.7,
+    "tag": "building"
+  },
+  {
+    "minX": -27.5,
+    "minY": 0.0,
+    "minZ": -20.275,
+    "maxX": -16.5,
+    "maxY": 3.6,
+    "maxZ": -19.725,
+    "tag": "building"
+  },
+  {
+    "minX": -27.5,
+    "minY": 0.0,
+    "minZ": -8.275,
+    "maxX": -16.5,
+    "maxY": 3.6,
+    "maxZ": -7.725,
+    "tag": "building"
+  },
+  {
+    "minX": -16.775,
+    "minY": 0.0,
+    "minZ": -12.7,
+    "maxX": -16.225,
+    "maxY": 3.6,
+    "maxZ": -8.0,
+    "tag": "building"
+  },
+  {
+    "minX": -16.775,
+    "minY": 0.0,
+    "minZ": -20.0,
+    "maxX": -16.225,
+    "maxY": 3.6,
+    "maxZ": -15.3,
+    "tag": "building"
+  },
+  {
+    "minX": -27.775,
+    "minY": 0.0,
+    "minZ": -20.0,
+    "maxX": -27.225,
+    "maxY": 3.6,
+    "maxZ": -8.0,
+    "tag": "building"
+  },
+  {
+    "minX": 16.5,
+    "minY": 0.0,
+    "minZ": -20.275,
+    "maxX": 27.5,
+    "maxY": 3.6,
+    "maxZ": -19.725,
+    "tag": "building"
+  },
+  {
+    "minX": 16.5,
+    "minY": 0.0,
+    "minZ": -8.275,
+    "maxX": 27.5,
+    "maxY": 3.6,
+    "maxZ": -7.725,
+    "tag": "building"
+  },
+  {
+    "minX": 27.225,
+    "minY": 0.0,
+    "minZ": -20.0,
+    "maxX": 27.775,
+    "maxY": 3.6,
+    "maxZ": -8.0,
+    "tag": "building"
+  },
+  {
+    "minX": 16.225,
+    "minY": 0.0,
+    "minZ": -12.7,
+    "maxX": 16.775,
+    "maxY": 3.6,
+    "maxZ": -8.0,
+    "tag": "building"
+  },
+  {
+    "minX": 16.225,
+    "minY": 0.0,
+    "minZ": -20.0,
+    "maxX": 16.775,
+    "maxY": 3.6,
+    "maxZ": -15.3,
+    "tag": "building"
+  },
+  {
+    "minX": -5.15,
+    "minY": 0.0,
+    "minZ": -3.6,
+    "maxX": -4.05,
+    "maxY": 4.2,
+    "maxZ": 3.6,
+    "tag": "metro_pillar"
+  },
+  {
+    "minX": 4.05,
+    "minY": 0.0,
+    "minZ": -3.6,
+    "maxX": 5.15,
+    "maxY": 4.2,
+    "maxZ": 3.6,
+    "tag": "metro_pillar"
+  },
+  {
+    "minX": -38.0,
+    "minY": 0.0,
+    "minZ": 36.8,
+    "maxX": 38.0,
+    "maxY": 3.6,
+    "maxZ": 38.2,
+    "tag": "perimeter"
+  },
+  {
+    "minX": -38.0,
+    "minY": 0.0,
+    "minZ": -38.2,
+    "maxX": 38.0,
+    "maxY": 3.6,
+    "maxZ": -36.8,
+    "tag": "perimeter"
+  },
+  {
+    "minX": -38.2,
+    "minY": 0.0,
+    "minZ": -38.0,
+    "maxX": -36.8,
+    "maxY": 3.6,
+    "maxZ": 38.0,
+    "tag": "perimeter"
+  },
+  {
+    "minX": 36.8,
+    "minY": 0.0,
+    "minZ": -38.0,
+    "maxX": 38.2,
+    "maxY": 3.6,
+    "maxZ": 38.0,
+    "tag": "perimeter"
+  },
+  {
+    "minX": -5.9,
+    "minY": 0.0,
+    "minZ": 19.175,
+    "maxX": -2.5,
+    "maxY": 1.16,
+    "maxZ": 19.825,
+    "tag": "barrier"
+  },
+  {
+    "minX": 2.5,
+    "minY": 0.0,
+    "minZ": 19.175,
+    "maxX": 5.9,
+    "maxY": 1.16,
+    "maxZ": 19.825,
+    "tag": "barrier"
+  },
+  {
+    "minX": -10.2,
+    "minY": 0.0,
+    "minZ": 10.175,
+    "maxX": -6.8,
+    "maxY": 1.16,
+    "maxZ": 10.825,
+    "tag": "barrier"
+  },
+  {
+    "minX": 6.8,
+    "minY": 0.0,
+    "minZ": 10.175,
+    "maxX": 10.2,
+    "maxY": 1.16,
+    "maxZ": 10.825,
+    "tag": "barrier"
+  },
+  {
+    "minX": -5.9,
+    "minY": 0.0,
+    "minZ": -19.825,
+    "maxX": -2.5,
+    "maxY": 1.16,
+    "maxZ": -19.175,
+    "tag": "barrier"
+  },
+  {
+    "minX": 2.5,
+    "minY": 0.0,
+    "minZ": -19.825,
+    "maxX": 5.9,
+    "maxY": 1.16,
+    "maxZ": -19.175,
+    "tag": "barrier"
+  },
+  {
+    "minX": -10.2,
+    "minY": 0.0,
+    "minZ": -10.825,
+    "maxX": -6.8,
+    "maxY": 1.16,
+    "maxZ": -10.175,
+    "tag": "barrier"
+  },
+  {
+    "minX": 6.8,
+    "minY": 0.0,
+    "minZ": -10.825,
+    "maxX": 10.2,
+    "maxY": 1.16,
+    "maxZ": -10.175,
+    "tag": "barrier"
+  },
+  {
+    "minX": -1.6,
+    "minY": -0.005,
+    "minZ": 5.375,
+    "maxX": 1.6,
+    "maxY": 1.045,
+    "maxZ": 6.225,
+    "tag": "sandbags"
+  },
+  {
+    "minX": -1.6,
+    "minY": -0.005,
+    "minZ": -6.225,
+    "maxX": 1.6,
+    "maxY": 1.045,
+    "maxZ": -5.375,
+    "tag": "sandbags"
+  },
+  {
+    "minX": -13.425,
+    "minY": -0.005,
+    "minZ": -1.6,
+    "maxX": -12.575,
+    "maxY": 1.045,
+    "maxZ": 1.6,
+    "tag": "sandbags"
+  },
+  {
+    "minX": 12.575,
+    "minY": -0.005,
+    "minZ": -1.6,
+    "maxX": 13.425,
+    "maxY": 1.045,
+    "maxZ": 1.6,
+    "tag": "sandbags"
+  },
+  {
+    "minX": -12.725,
+    "minY": 0.0,
+    "minZ": 19.6,
+    "maxX": -10.275,
+    "maxY": 2.6,
+    "maxZ": 25.4,
+    "tag": "container"
+  },
+  {
+    "minX": 10.275,
+    "minY": 0.0,
+    "minZ": -25.4,
+    "maxX": 12.725,
+    "maxY": 2.6,
+    "maxZ": -19.6,
+    "tag": "container"
+  },
+  {
+    "minX": 10.275,
+    "minY": 0.0,
+    "minZ": 19.6,
+    "maxX": 12.725,
+    "maxY": 2.6,
+    "maxZ": 25.4,
+    "tag": "container"
+  },
+  {
+    "minX": -12.725,
+    "minY": 0.0,
+    "minZ": -25.4,
+    "maxX": -10.275,
+    "maxY": 2.6,
+    "maxZ": -19.6,
+    "tag": "container"
+  },
+  {
+    "minX": -5.75,
+    "minY": 0.0,
+    "minZ": 10.65,
+    "maxX": -3.85,
+    "maxY": 1.5,
+    "maxZ": 14.95,
+    "tag": "vehicle"
+  },
+  {
+    "minX": 3.85,
+    "minY": 0.0,
+    "minZ": -14.95,
+    "maxX": 5.75,
+    "maxY": 1.5,
+    "maxZ": -10.65,
+    "tag": "vehicle"
+  },
+  {
+    "minX": -31.15,
+    "minY": 0.0,
+    "minZ": -0.95,
+    "maxX": -26.85,
+    "maxY": 1.5,
+    "maxZ": 0.95,
+    "tag": "vehicle"
+  },
+  {
+    "minX": 26.85,
+    "minY": 0.0,
+    "minZ": -0.95,
+    "maxX": 31.15,
+    "maxY": 1.5,
+    "maxZ": 0.95,
+    "tag": "vehicle"
+  }
+]

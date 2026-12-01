@@ -1,0 +1,170 @@
+/**
+ * Runtime Lua 5.4 sobre WebAssembly (wasmoon).
+ * Carga los archivos /scripts/weapons.lua y /scripts/match_rules.lua,
+ * evalúa sus tablas globales y funciones en Lua y expone una API tipada
+ * hacia TypeScript/Three.js y el motor táctico en Rust.
+ */
+
+import { LuaFactory, LuaEngine } from 'wasmoon';
+import luaWasmUrl from 'wasmoon/dist/glue.wasm?url';
+
+export type WeaponId = 'ak47' | 'glock18';
+
+export interface WeaponSpec {
+  id: WeaponId;
+  name: string;
+  category: string;
+  modelUrl: string;
+  damage: number;
+  headshotMultiplier: number;
+  rpm: number;
+  magSize: number;
+  reserveMax: number;
+  reloadDuration: number;
+  automatic: boolean;
+  baseSpread: number;
+  adsSpread: number;
+  moveSpread: number;
+  recoilPitch: number;
+  recoilYaw: number;
+  adsFov: number;
+  drawTime: number;
+  shellVelocity: { x: number; y: number; z: number };
+  soundProfile: 'rifle_762' | 'pistol_9mm';
+  dps: number;
+}
+
+export interface MatchRulesSpec {
+  mapName: string;
+  mapSubtitle: string;
+  mapModelUrl: string;
+  botModelUrl: string;
+  casingModelUrl: string;
+  alliesCount: number;
+  hostilesCount: number;
+  targetScore: number;
+  respawnDelay: number;
+  botAccuracy: number;
+}
+
+export interface LuaRuntimeState {
+  weapons: Record<WeaponId, WeaponSpec>;
+  matchRules: MatchRulesSpec;
+  weaponsSource: string;
+  rulesSource: string;
+  computeMatchRating: (kills: number, deaths: number, headshots: number) => number;
+  applyLiveLuaPatch: (weaponsCode: string, rulesCode: string) => Promise<void>;
+  dispose: () => void;
+}
+
+const DEFAULT_WEAPONS_FALLBACK: Record<WeaponId, WeaponSpec> = {
+  ak47: {
+    id: 'ak47',
+    name: 'AK-47',
+    category: 'Fusil de Asalto · 7.62x39mm',
+    modelUrl: '/models/rifle_762.glb',
+    damage: 34,
+    headshotMultiplier: 2.4,
+    rpm: 600,
+    magSize: 30,
+    reserveMax: 150,
+    reloadDuration: 2.13,
+    automatic: true,
+    baseSpread: 0.012,
+    adsSpread: 0.003,
+    moveSpread: 0.028,
+    recoilPitch: 0.032,
+    recoilYaw: 0.014,
+    adsFov: 54,
+    drawTime: 0.45,
+    shellVelocity: { x: 2.6, y: 2.2, z: 0.35 },
+    soundProfile: 'rifle_762',
+    dps: 340,
+  },
+  glock18: {
+    id: 'glock18',
+    name: 'Glock 18',
+    category: 'Pistola Automática · 9x19mm',
+    modelUrl: '/models/pistol_9mm.glb',
+    damage: 21,
+    headshotMultiplier: 2.1,
+    rpm: 950,
+    magSize: 20,
+    reserveMax: 120,
+    reloadDuration: 1.6,
+    automatic: true,
+    baseSpread: 0.016,
+    adsSpread: 0.005,
+    moveSpread: 0.024,
+    recoilPitch: 0.022,
+    recoilYaw: 0.011,
+    adsFov: 62,
+    drawTime: 0.32,
+    shellVelocity: { x: 2.1, y: 1.9, z: 0.2 },
+    soundProfile: 'pistol_9mm',
+    dps: 332,
+  },
+};
+
+export async function initLuaRuntime(): Promise<LuaRuntimeState> {
+  const factory = new LuaFactory(luaWasmUrl);
+  const lua: LuaEngine = await factory.createEngine();
+
+  const [weaponsRes, rulesRes] = await Promise.all([
+    fetch('/scripts/weapons.lua'),
+    fetch('/scripts/match_rules.lua'),
+  ]);
+  if (!weaponsRes.ok || !rulesRes.ok) {
+    throw new Error('No se pudieron cargar los scripts Lua desde /scripts/.');
+  }
+
+  let weaponsSource = await weaponsRes.text();
+  let rulesSource = await rulesRes.text();
+
+  const evaluateScripts = async (wCode: string, rCode: string) => {
+    await lua.doString(wCode);
+    await lua.doString(rCode);
+
+    const rawWeapons = lua.global.get('WEAPONS') as Record<string, Omit<WeaponSpec, 'dps'>>;
+    const getDps = lua.global.get('get_weapon_dps') as (id: string) => number;
+    const rawRules = lua.global.get('MATCH_RULES') as MatchRulesSpec;
+
+    const ak = rawWeapons?.ak47 ?? DEFAULT_WEAPONS_FALLBACK.ak47;
+    const g18 = rawWeapons?.glock18 ?? DEFAULT_WEAPONS_FALLBACK.glock18;
+
+    return {
+      weapons: {
+        ak47: { ...ak, dps: Number(getDps ? getDps('ak47') : 340) },
+        glock18: { ...g18, dps: Number(getDps ? getDps('glock18') : 332) },
+      } as Record<WeaponId, WeaponSpec>,
+      matchRules: { ...rawRules },
+    };
+  };
+
+  let parsed = await evaluateScripts(weaponsSource, rulesSource);
+
+  const state: LuaRuntimeState = {
+    weapons: parsed.weapons,
+    matchRules: parsed.matchRules,
+    weaponsSource,
+    rulesSource,
+    computeMatchRating: (kills: number, deaths: number, headshots: number) => {
+      const fn = lua.global.get('compute_match_rating') as
+        | ((k: number, d: number, h: number) => number)
+        | undefined;
+      return fn ? Number(fn(kills, deaths, headshots)) : kills * 100;
+    },
+    applyLiveLuaPatch: async (wCode: string, rCode: string) => {
+      parsed = await evaluateScripts(wCode, rCode);
+      state.weapons = parsed.weapons;
+      state.matchRules = parsed.matchRules;
+      state.weaponsSource = wCode;
+      state.rulesSource = rCode;
+    },
+    dispose: () => {
+      lua.global.close();
+    },
+  };
+
+  return state;
+}
