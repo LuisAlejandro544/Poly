@@ -36,8 +36,8 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Configurar Rust 1.100.1 con targets WASM y Android NDK
-        uses: dtolnay/rust-toolchain@1.100.1
+      - name: Configurar Rust stable (1.100+) con targets WASM y Android NDK
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: |
             wasm32-unknown-unknown
@@ -86,12 +86,16 @@ jobs:
             echo "ANDROID_SDK_ROOT no encontrado en el entorno"
             exit 1
           fi
+          if [ ! -d "$SDK_ROOT/ndk" ] || [ -z "$(ls -A "$SDK_ROOT/ndk" 2>/dev/null)" ]; then
+            SDKMANAGER=$(command -v sdkmanager || echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager")
+            yes | "$SDKMANAGER" "ndk;27.2.12479018"
+          fi
           NDK_DIR=$(ls -1 "$SDK_ROOT/ndk" | sort -V | tail -n 1)
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "NDK_HOME=$SDK_ROOT/ndk/$NDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$NDK_DIR" >> "$GITHUB_ENV"
-          echo "Using NDK: $SDK_ROOT/ndk/$NDK_DIR"
+          echo "Rust: $(rustc --version) | NDK: $SDK_ROOT/ndk/$NDK_DIR"
 
       - name: Inicializar proyecto Android de Tauri v2 e inyectar permisos APK
         run: |

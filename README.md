@@ -33,7 +33,7 @@ wasm-pack build --target web --out-dir ../src/wasm/pkg
 ### Compilar Android Debug APK con Tauri v2 y GitHub Actions
 
 El repositorio incluye el workflow `.github/workflows/android-debug-apk.yml` con caché de `npm`, Rust (`rust-engine` + `src-tauri`) y Gradle. En cada `push` a `main` o ejecución manual (`workflow_dispatch`):
-1. Instala Node 22, JDK 17, Rust `1.100.1` (WASM + targets Android) y `wasm-pack`.
+1. Instala Node 22, JDK 17, Rust `stable` (`1.100+` con targets WASM + Android) y `wasm-pack`.
 2. Compila `rust-engine` hacia `src/wasm/pkg/` y valida los scripts Lua 5.5 + `npm run lint`.
 3. Inicializa `src-tauri/gen/android` (`npx tauri android init --ci --skip-targets-install`), inyecta los permisos Android mediante `scripts/configure-android-manifest.mjs` y genera el APK Debug (`npx tauri android build --debug --apk --ci`).
 4. Publica el `.apk` en los **Artifacts** de la ejecución en GitHub Actions (`metropolitano-android-debug-apk`).
