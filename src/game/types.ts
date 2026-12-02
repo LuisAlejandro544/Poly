@@ -14,6 +14,8 @@ export type ScreenState =
   | 'gameover';
 
 export type TouchMode = 'auto' | 'always' | 'off';
+export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type FpsLimit = 30 | 60;
 
 export interface ColliderBox {
   minX: number;
@@ -32,6 +34,8 @@ export interface GameSettings {
   targetScore: number;
   volume: number;
   touchMode: TouchMode;
+  graphicsQuality: GraphicsQuality;
+  fpsLimit: FpsLimit;
 }
 
 export interface WeaponAmmoState {

@@ -20,20 +20,22 @@
 │   ├── Cargo.toml
 │   └── src/lib.rs                # TacticalWorld: colisiones AABB, raycasting, casquillos e IA táctica A* 72×72
 ├── scripts/
-│   └── configure-android-manifest.mjs # Parchea AndroidManifest.xml, MainActivity.kt inmersivo y themes.xml tras tauri android init
+│   └── configure-android-manifest.mjs # Parchea AndroidManifest.xml, MainActivity.kt (inmersivo, Atrás y ciclo de vida), themes.xml e íconos adaptativos
 ├── src/
-│   ├── App.tsx                   # Orquestador de pantallas y ciclo de vida del motor WebGL
+│   ├── App.tsx                   # Orquestador de pantallas, botón Atrás Android, ciclo de vida y motor WebGL
 │   ├── audio/
-│   │   └── soundEngine.ts        # Reproductor Web Audio API sobre muestras .ogg + paneo 3D
-│   ├── components/               # UI modular React móvil horizontal (Título, Carga, Armería, Ajustes/Lua/Alpha, HUD, Táctil)
+│   │   └── soundEngine.ts        # Reproductor Web Audio API sobre muestras .ogg + paneo 3D y pausa en segundo plano
+│   ├── components/               # UI modular React móvil horizontal (Título, Carga, Armería, Ajustes/Calidad/FPS/Lua/Alpha, HUD, Táctil)
 │   ├── game/
-│   │   ├── alphaRawUpdater.ts    # Descarga y caché Alpha Tester desde GitHub Raw (LuisAlejandro544/Poly)
+│   │   ├── alphaRawUpdater.ts    # Descarga y caché Alpha Tester desde GitHub Raw con respaldo en disco nativo
 │   │   ├── blenderAssetLoader.ts # Cargador cacheado de .glb con clonación de esqueletos
-│   │   ├── fpsEngine.ts          # Motor principal Three.js + bucle de render sincronizado con Rust WASM
+│   │   ├── fpsEngine.ts          # Motor Three.js + calidad gráfica (Baja/Media/Alta) + límite FPS (30/60) + Rust WASM
 │   │   ├── metropolitanoColliders.json # 46 cajas AABB sincronizadas con Metropolitano
 │   │   ├── mobileDeviceBridge.ts # Puente móvil/APK: pantalla completa, WakeLock, bloqueo horizontal y vibración
-│   │   ├── rules.ts / rules.test.ts    # Reglas puras de dispersión, munición y formato de reloj
-│   │   └── types.ts              # Tipos compartidos HUD, colisiones, ajustes y entrada virtual
+│   │   ├── nativeStorageBridge.ts# Puente de almacenamiento en disco nativo Tauri v2 (texto y binarios) con fallback web
+│   │   ├── rules.ts / rules.test.ts    # Reglas puras de dispersión, munición, perfiles gráficos, FPS y sanitización de ajustes
+│   │   ├── settingsStorage.ts    # Persistencia de configuración en disco nativo APK + localStorage
+│   │   └── types.ts              # Tipos compartidos HUD, colisiones, calidad gráfica, FPS y entrada virtual
 │   ├── lua/
 │   │   └── luaRuntime.ts         # Wrapper tipado de wasmoon 2.0 (Lua 5.5 WebAssembly) con estado limpio por evaluación
 │   └── wasm/pkg/                 # Salida compilada de wasm-pack consumida por el frontend
@@ -42,12 +44,12 @@
 │   ├── build.rs                  # Script tauri_build
 │   ├── tauri.conf.json           # Config Vite port 3000, dist/, Android minSdkVersion 24 y CSP WebGL/WASM
 │   ├── capabilities/default.json # Permisos Tauri v2 multiplataforma
-│   ├── icons/                    # Íconos generados para Desktop, Android mipmaps, iOS y MSIX
+│   ├── icons/                    # Íconos generados + fondo oscuro #0B0E12 para Adaptive Icon Android
 │   └── src/
 │       ├── main.rs               # Punto de entrada Desktop
-│       └── lib.rs                # Punto de entrada móvil (`#[tauri::mobile_entry_point]`)
-├── index.html                    # Entrada HTML y metadatos
-├── package.json                  # Dependencias npm y scripts (dev, build, lint, tauri)
-├── tsconfig.json                 # Configuración TypeScript
+│       └── lib.rs                # Punto de entrada móvil + comandos Rust de disco para DLC/caché/ajustes
+├── index.html                    # Entrada HTML y metadatos (100% offline, sin fuentes externas)
+├── package.json                  # Dependencias npm (@tauri-apps/api, @fontsource/*, etc.) y scripts
+├── tsconfig.json                 # Configuración TypeScript acotada a src/ (excluye src-tauri y rust-engine)
 └── vite.config.ts                # Configuración Vite 8 (puerto 3000, host 0.0.0.0)
 ```

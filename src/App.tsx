@@ -22,6 +22,12 @@ import { SettingsScreen } from './components/SettingsScreen';
 import { ControlsModal } from './components/ControlsModal';
 import { PlayingHUD } from './components/PlayingHUD';
 import { MatchEndModal, PauseModal } from './components/GameModals';
+import {
+  hydrateSettingsFromNativeDisk,
+  loadSettingsSync,
+  savePersistedSettings,
+} from './game/settingsStorage';
+import { soundEngine } from './audio/soundEngine';
 
 const INITIAL_SETTINGS: GameSettings = {
   sensitivity: 1.0,
@@ -30,6 +36,8 @@ const INITIAL_SETTINGS: GameSettings = {
   targetScore: 20,
   volume: 0.75,
   touchMode: 'auto',
+  graphicsQuality: 'medium',
+  fpsLimit: 60,
 };
 
 const INITIAL_HUD: HudSnapshot = {
@@ -123,7 +131,7 @@ export default function App() {
 
   const [screenState, setScreenState] = useState<ScreenState>('title');
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
-  const [settings, setSettings] = useState<GameSettings>(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState<GameSettings>(() => loadSettingsSync(INITIAL_SETTINGS));
   const [loadProgress, setLoadProgress] = useState<LoadProgressState>({
     percent: 5,
     stageLabel: 'Preparando Motor 3D',
@@ -157,12 +165,11 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const autostart = params.get('autostart') === '1';
     const forceTouch = params.get('touch') === '1';
+    const loadedSync = loadSettingsSync(INITIAL_SETTINGS);
     const bootSettings: GameSettings = forceTouch
-      ? { ...INITIAL_SETTINGS, touchMode: 'always' }
-      : INITIAL_SETTINGS;
-    if (forceTouch) {
-      setSettings(bootSettings);
-    }
+      ? { ...loadedSync, touchMode: 'always' }
+      : loadedSync;
+    setSettings(bootSettings);
     document.body.dataset.state = autostart ? 'loading' : 'title';
 
     const engine = new FpsEngine(mount, bootSettings, {
@@ -171,6 +178,12 @@ export default function App() {
       onLoadProgress: (p) => setLoadProgress(p),
     });
     engineRef.current = engine;
+
+    void hydrateSettingsFromNativeDisk(INITIAL_SETTINGS).then((diskSettings) => {
+      const resolved = forceTouch ? { ...diskSettings, touchMode: 'always' as const } : diskSettings;
+      setSettings(resolved);
+      engine.updateSettings(resolved);
+    });
 
     const bootPromise = engine
       .initializeCoreAssets()
@@ -241,6 +254,51 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [screenState, showControlsModal, handlePlay]);
 
+  // Puente nativo Android APK: botón Atrás y ciclo de vida (onPause / onResume)
+  useEffect(() => {
+    const win = window as Window & {
+      __METROPOLITANO_HANDLE_BACK__?: () => 'handled' | 'exit';
+    };
+
+    win.__METROPOLITANO_HANDLE_BACK__ = () => {
+      if (showControlsModal) {
+        setShowControlsModal(false);
+        return 'handled';
+      }
+      if (screenState === 'playing') {
+        engineRef.current?.setScreenState('paused');
+        return 'handled';
+      }
+      if (screenState === 'paused') {
+        engineRef.current?.setScreenState('playing');
+        return 'handled';
+      }
+      if (screenState === 'armory' || screenState === 'settings' || screenState === 'gameover') {
+        engineRef.current?.setScreenState('title');
+        return 'handled';
+      }
+      return 'exit';
+    };
+
+    const onLifecycle = (event: Event) => {
+      const detail = (event as CustomEvent<{ state?: 'pause' | 'resume' }>).detail;
+      if (detail?.state === 'pause') {
+        soundEngine.suspendForBackground();
+        if (screenState === 'playing') {
+          engineRef.current?.setScreenState('paused');
+        }
+      } else if (detail?.state === 'resume') {
+        soundEngine.resumeFromBackground();
+      }
+    };
+
+    window.addEventListener('metropolitano-lifecycle', onLifecycle);
+    return () => {
+      window.removeEventListener('metropolitano-lifecycle', onLifecycle);
+      delete win.__METROPOLITANO_HANDLE_BACK__;
+    };
+  }, [screenState, showControlsModal]);
+
   const handleOpenArmory = async () => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -254,6 +312,7 @@ export default function App() {
 
   const handleUpdateSettings = (next: GameSettings) => {
     setSettings(next);
+    savePersistedSettings(next);
     engineRef.current?.updateSettings(next);
   };
 

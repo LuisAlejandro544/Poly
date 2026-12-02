@@ -119,6 +119,18 @@ class TacticalSoundEngine {
     void this.preloadSounds();
   }
 
+  public suspendForBackground() {
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  public resumeFromBackground() {
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
   public setMuted(muted: boolean) {
     this.muted = muted;
     if (this.masterGain && this.ctx) {

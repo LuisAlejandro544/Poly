@@ -1,9 +1,15 @@
 /**
  * Gestor de actualizaciones experimentales (Canal Alpha Tester vía GitHub Raw).
- * Permite a los usuarios que acepten los riesgos descargar scripts Lua 5.5 y datos tácticos
- * directamente desde la rama `main` de https://github.com/LuisAlejandro544/Poly
- * sin recompilar el APK base.
+ * Permite a los usuarios que acepten los riesgos descargar scripts Lua 5.5, datos tácticos
+ * y paquetes descargables directamente desde la rama `main` de https://github.com/LuisAlejandro544/Poly
+ * sin recompilar el APK base, persistiendo en disco nativo (Tauri v2) y respaldo localStorage.
  */
+
+import {
+  clearPersistentSubdir,
+  loadPersistentText,
+  savePersistentText,
+} from './nativeStorageBridge';
 
 export const GITHUB_REPO_URL = 'https://github.com/LuisAlejandro544/Poly';
 export const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com/LuisAlejandro544/Poly/main';
@@ -11,6 +17,10 @@ export const GITHUB_API_COMMIT_URL =
   'https://api.github.com/repos/LuisAlejandro544/Poly/commits/main';
 
 const STORAGE_KEY = 'metropolitano_alpha_raw_v1';
+const NATIVE_ALPHA_META = 'alpha/state.json';
+const NATIVE_ALPHA_WEAPONS = 'alpha/weapons.lua';
+const NATIVE_ALPHA_RULES = 'alpha/match_rules.lua';
+const NATIVE_ALPHA_COLLIDERS = 'alpha/metropolitanoColliders.json';
 
 export interface AlphaRawState {
   acceptedTerms: boolean;
@@ -67,9 +77,66 @@ export function saveAlphaRawState(next: AlphaRawState): AlphaRawState {
   return next;
 }
 
-export function clearAlphaRawOverrides(): AlphaRawState {
+async function persistAlphaRawToNativeDisk(next: AlphaRawState): Promise<void> {
+  const meta: Omit<AlphaRawState, 'cachedWeaponsLua' | 'cachedRulesLua' | 'cachedCollidersJson'> = {
+    acceptedTerms: next.acceptedTerms,
+    enabled: next.enabled,
+    lastSyncIso: next.lastSyncIso,
+    lastCommitSha: next.lastCommitSha,
+    lastCommitMessage: next.lastCommitMessage,
+    remoteVersion: next.remoteVersion,
+    lastError: next.lastError,
+  };
+
+  const tasks: Array<Promise<void>> = [savePersistentText(NATIVE_ALPHA_META, JSON.stringify(meta))];
+  if (next.cachedWeaponsLua) {
+    tasks.push(savePersistentText(NATIVE_ALPHA_WEAPONS, next.cachedWeaponsLua));
+  }
+  if (next.cachedRulesLua) {
+    tasks.push(savePersistentText(NATIVE_ALPHA_RULES, next.cachedRulesLua));
+  }
+  if (next.cachedCollidersJson) {
+    tasks.push(savePersistentText(NATIVE_ALPHA_COLLIDERS, next.cachedCollidersJson));
+  }
+  await Promise.all(tasks);
+}
+
+/**
+ * Hidrata en memoria / localStorage los archivos Alpha guardados previamente en disco nativo del APK.
+ * Permite arrancar 100% offline con los parches descargados aunque la caché WebView haya sido limpiada.
+ */
+export async function hydrateAlphaRawFromNativeDisk(): Promise<AlphaRawState> {
+  const current = loadAlphaRawState();
+  try {
+    const [metaRaw, weaponsLua, rulesLua, collidersJson] = await Promise.all([
+      loadPersistentText(NATIVE_ALPHA_META),
+      loadPersistentText(NATIVE_ALPHA_WEAPONS),
+      loadPersistentText(NATIVE_ALPHA_RULES),
+      loadPersistentText(NATIVE_ALPHA_COLLIDERS),
+    ]);
+
+    if (!metaRaw && !weaponsLua && !rulesLua && !collidersJson) {
+      return current;
+    }
+
+    const parsedMeta = metaRaw ? (JSON.parse(metaRaw) as Partial<AlphaRawState>) : {};
+    const merged: AlphaRawState = {
+      ...DEFAULT_STATE,
+      ...current,
+      ...parsedMeta,
+      cachedWeaponsLua: weaponsLua ?? current.cachedWeaponsLua,
+      cachedRulesLua: rulesLua ?? current.cachedRulesLua,
+      cachedCollidersJson: collidersJson ?? current.cachedCollidersJson,
+    };
+    return saveAlphaRawState(merged);
+  } catch {
+    return current;
+  }
+}
+
+export async function clearAlphaRawOverrides(): Promise<AlphaRawState> {
   const prev = loadAlphaRawState();
-  return saveAlphaRawState({
+  const next = saveAlphaRawState({
     ...prev,
     enabled: false,
     lastError: null,
@@ -77,6 +144,20 @@ export function clearAlphaRawOverrides(): AlphaRawState {
     cachedRulesLua: null,
     cachedCollidersJson: null,
   });
+  await clearPersistentSubdir('alpha');
+  await savePersistentText(
+    NATIVE_ALPHA_META,
+    JSON.stringify({
+      acceptedTerms: next.acceptedTerms,
+      enabled: false,
+      lastSyncIso: next.lastSyncIso,
+      lastCommitSha: next.lastCommitSha,
+      lastCommitMessage: next.lastCommitMessage,
+      remoteVersion: next.remoteVersion,
+      lastError: null,
+    })
+  );
+  return next;
 }
 
 export function getActiveAlphaRawOverrides(): {
@@ -99,8 +180,8 @@ export function getActiveAlphaRawOverrides(): {
 }
 
 /**
- * Descarga en vivo los archivos más recientes desde GitHub Raw (rama `main`).
- * Valida la respuesta HTTP y el JSON antes de persistir el caché Alpha.
+ * Descarga en vivo los archivos más recientes desde GitHub Raw (rama `main`)
+ * y los persiste en disco nativo (APK) y localStorage.
  */
 export async function syncAlphaRawFromGithub(): Promise<AlphaRawSyncResult> {
   const current = loadAlphaRawState();
@@ -182,6 +263,8 @@ export async function syncAlphaRawFromGithub(): Promise<AlphaRawSyncResult> {
     cachedRulesLua: rulesLua,
     cachedCollidersJson: collidersJson,
   });
+
+  await persistAlphaRawToNativeDisk(nextState);
 
   return {
     state: nextState,

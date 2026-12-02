@@ -1,10 +1,10 @@
 /**
  * Parchea de forma idempotente el proyecto Android generado por Tauri v2 (`src-tauri/gen/android`):
  * 1. `AndroidManifest.xml`: permisos, OpenGL ES 3.0, aceleración por hardware, `sensorLandscape` y `keepScreenOn`.
- * 2. `MainActivity.kt`: modo inmersivo real en pantalla completa (`WindowInsetsControllerCompat` +
- *    `LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES`) para ocultar la barra de estado (batería/hora)
- *    y la barra de navegación del sistema en Android.
- * 3. `themes.xml` / `styles.xml`: flags iniciales de pantalla completa sin título.
+ * 2. `MainActivity.kt`: modo inmersivo real en pantalla completa, manejo nativo del botón "Atrás"
+ *    (`OnBackPressedCallback` conectado al WebView), ciclo de vida `onPause`/`onResume` para pausar partida
+ *    y audio en segundo plano, y WebView configurado para WebGL/offline sin destello blanco.
+ * 3. `themes.xml`, `styles.xml`, `colors.xml` e iconos adaptativos: arranque oscuro `#0B0E12` y Adaptive Icon.
  */
 
 import fs from 'node:fs';
@@ -51,18 +51,71 @@ function patchMainActivityKotlin(androidRoot) {
 
   const immersiveMainActivity = `package ${pkgName}
 
+import android.annotation.SuppressLint
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebSettings
+import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 class MainActivity : TauriActivity() {
+  private var webViewRef: WebView? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    window.decorView.setBackgroundColor(Color.parseColor("#0B0E12"))
     applyImmersiveFullscreen()
+
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        val wv = webViewRef
+        if (wv == null) {
+          moveTaskToBack(true)
+          return
+        }
+        wv.evaluateJavascript(
+          "(function(){ return window.__METROPOLITANO_HANDLE_BACK__ ? window.__METROPOLITANO_HANDLE_BACK__() : 'exit'; })()"
+        ) { result ->
+          if (result == "\\"exit\\"" || result == "null") {
+            moveTaskToBack(true)
+          }
+        }
+      }
+    })
+  }
+
+  @SuppressLint("SetJavaScriptEnabled")
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webViewRef = webView
+    webView.setBackgroundColor(Color.parseColor("#0B0E12"))
+    webView.settings.domStorageEnabled = true
+    webView.settings.databaseEnabled = true
+    webView.settings.mediaPlaybackRequiresUserGesture = false
+    webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+  }
+
+  override fun onPause() {
+    super.onPause()
+    webViewRef?.evaluateJavascript(
+      "window.dispatchEvent(new CustomEvent('metropolitano-lifecycle', { detail: { state: 'pause' } }))",
+      null
+    )
+  }
+
+  override fun onResume() {
+    super.onResume()
+    applyImmersiveFullscreen()
+    webViewRef?.evaluateJavascript(
+      "window.dispatchEvent(new CustomEvent('metropolitano-lifecycle', { detail: { state: 'resume' } }))",
+      null
+    )
   }
 
   override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -105,6 +158,43 @@ class MainActivity : TauriActivity() {
   return target;
 }
 
+function ensureDarkColorsAndAdaptiveIcons(androidRoot) {
+  const resDir = path.join(androidRoot, 'app/src/main/res');
+  const valuesDir = path.join(resDir, 'values');
+  fs.mkdirSync(valuesDir, { recursive: true });
+
+  const colorsPath = path.join(valuesDir, 'metropolitano_colors.xml');
+  fs.writeFileSync(
+    colorsPath,
+    `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="metropolitano_bg">#0B0E12</color>
+</resources>
+`,
+    'utf8'
+  );
+
+  const bgIconPath = path.join(valuesDir, 'ic_launcher_background.xml');
+  if (fs.existsSync(bgIconPath)) {
+    fs.writeFileSync(
+      bgIconPath,
+      `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#0B0E12</color>
+</resources>
+`,
+      'utf8'
+    );
+  }
+
+  const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
+  const launcherXmlPath = path.join(anydpiDir, 'ic_launcher.xml');
+  const roundXmlPath = path.join(anydpiDir, 'ic_launcher_round.xml');
+  if (fs.existsSync(launcherXmlPath) && !fs.existsSync(roundXmlPath)) {
+    fs.copyFileSync(launcherXmlPath, roundXmlPath);
+  }
+}
+
 function patchAndroidThemes(androidRoot) {
   const resDir = path.join(androidRoot, 'app/src/main/res');
   const themeFiles = findFilesRecursive(
@@ -113,25 +203,27 @@ function patchAndroidThemes(androidRoot) {
   );
   const patched = [];
 
+  const themeItems = [
+    ['android:windowFullscreen', '<item name="android:windowFullscreen">true</item>'],
+    ['android:windowNoTitle', '<item name="android:windowNoTitle">true</item>'],
+    ['android:windowBackground', '<item name="android:windowBackground">@color/metropolitano_bg</item>'],
+    ['android:colorBackground', '<item name="android:colorBackground">@color/metropolitano_bg</item>'],
+    ['android:statusBarColor', '<item name="android:statusBarColor">@android:color/transparent</item>'],
+    ['android:navigationBarColor', '<item name="android:navigationBarColor">@android:color/transparent</item>'],
+  ];
+
   for (const file of themeFiles) {
     let xml = fs.readFileSync(file, 'utf8');
     if (!xml.includes('<style ')) continue;
 
     let changed = false;
-    if (!xml.includes('android:windowFullscreen')) {
-      xml = xml.replace(
-        /(<style[^>]*>)/,
-        `$1\n        <item name="android:windowFullscreen">true</item>`
-      );
-      changed = true;
+    for (const [attr, itemXml] of themeItems) {
+      if (!xml.includes(attr)) {
+        xml = xml.replace(/(<style[^>]*>)/, `$1\n        ${itemXml}`);
+        changed = true;
+      }
     }
-    if (!xml.includes('android:windowNoTitle')) {
-      xml = xml.replace(
-        /(<style[^>]*>)/,
-        `$1\n        <item name="android:windowNoTitle">true</item>`
-      );
-      changed = true;
-    }
+
     if (changed) {
       fs.writeFileSync(file, xml, 'utf8');
       patched.push(file);
@@ -193,6 +285,7 @@ export function configureAndroidManifest(manifestPath = defaultManifestPath) {
   fs.writeFileSync(manifestPath, xml, 'utf8');
 
   const androidRoot = path.resolve(manifestPath, '../../../..');
+  ensureDarkColorsAndAdaptiveIcons(androidRoot);
   patchMainActivityKotlin(androidRoot);
   patchAndroidThemes(androidRoot);
 

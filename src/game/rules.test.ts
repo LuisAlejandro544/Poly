@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {
   applyReloadComplete,
   canStartReload,
+  clampFpsLimit,
   computeAccuracyPercent,
   computeWeaponSpread,
   consumeAmmo,
   formatMatchClock,
+  getGraphicsQualityProfile,
   getNextWeaponId,
+  sanitizeGameSettings,
 } from './rules';
+import type { GameSettings } from './types';
 import type { WeaponSpec } from '../lua/luaRuntime';
 
 const MOCK_AK: WeaponSpec = {
@@ -72,4 +76,60 @@ test('accuracy, clock formatting, and weapon toggle behave accurately', () => {
   assert.equal(formatMatchClock(125), '02:05');
   assert.equal(getNextWeaponId('ak47'), 'glock18');
   assert.equal(getNextWeaponId('glock18'), 'ak47');
+});
+
+test('graphics quality profiles scale shadows, pixel ratio, and pools safely', () => {
+  const low = getGraphicsQualityProfile('low', false, 3);
+  assert.equal(low.shadowsEnabled, false);
+  assert.equal(low.dustVisible, false);
+  assert.equal(low.pixelRatio, 0.85);
+  assert.equal(low.maxCasings, 12);
+
+  const medium = getGraphicsQualityProfile('medium', false, 3);
+  assert.equal(medium.shadowsEnabled, true);
+  assert.equal(medium.shadowMapSize, 512);
+  assert.equal(medium.pixelRatio, 1.25);
+
+  const high = getGraphicsQualityProfile('high', false, 3);
+  assert.equal(high.shadowsEnabled, true);
+  assert.equal(high.shadowMapSize, 1024);
+  assert.equal(high.pixelRatio, 2);
+
+  const sw = getGraphicsQualityProfile('high', true, 2);
+  assert.equal(sw.shadowsEnabled, false);
+  assert.equal(sw.pixelRatio, 1);
+});
+
+test('clampFpsLimit and sanitizeGameSettings enforce valid bounds', () => {
+  assert.equal(clampFpsLimit(30), 30);
+  assert.equal(clampFpsLimit(60), 60);
+  assert.equal(clampFpsLimit(120), 60);
+
+  const defaults: GameSettings = {
+    sensitivity: 1.0,
+    fov: 74,
+    botsPerTeam: 4,
+    targetScore: 20,
+    volume: 0.75,
+    touchMode: 'auto',
+    graphicsQuality: 'medium',
+    fpsLimit: 60,
+  };
+
+  const sanitized = sanitizeGameSettings(
+    {
+      sensitivity: 99,
+      fov: 10,
+      graphicsQuality: 'low',
+      fpsLimit: 30,
+      touchMode: 'always',
+    },
+    defaults
+  );
+  assert.equal(sanitized.sensitivity, 2.5);
+  assert.equal(sanitized.fov, 60);
+  assert.equal(sanitized.graphicsQuality, 'low');
+  assert.equal(sanitized.fpsLimit, 30);
+  assert.equal(sanitized.touchMode, 'always');
+  assert.equal(sanitized.botsPerTeam, 4);
 });

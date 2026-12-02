@@ -22,6 +22,7 @@ import {
   canStartReload,
   computeWeaponSpread,
   consumeAmmo,
+  getGraphicsQualityProfile,
   getNextWeaponId,
 } from './rules';
 import type {
@@ -36,7 +37,7 @@ import type {
   WeaponAmmoState,
 } from './types';
 import { soundEngine } from '../audio/soundEngine';
-import { getActiveAlphaRawOverrides } from './alphaRawUpdater';
+import { getActiveAlphaRawOverrides, hydrateAlphaRawFromNativeDisk } from './alphaRawUpdater';
 import {
   acquireCombatDisplayLock,
   releaseCombatDisplayLock,
@@ -90,7 +91,11 @@ export class FpsEngine {
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
+  private sunLight: THREE.DirectionalLight | null = null;
   private isSoftwareGl = false;
+  private maxVisibleCasings = 24;
+  private maxVisibleTracers = 14;
+  private lastShadowMapSize = 1024;
 
   private luaRuntime: LuaRuntimeState | null = null;
   private world: TacticalWorld | null = null;
@@ -268,6 +273,7 @@ export class FpsEngine {
     sun.shadow.camera.bottom = -d;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
+    this.sunLight = sun;
     this.scene.add(sun);
 
     const rim = new THREE.DirectionalLight(0x89b4e8, 0.75);
@@ -283,7 +289,66 @@ export class FpsEngine {
     this.scene.add(this.armoryRig);
 
     this.createPoolsAndAtmosphere();
+    this.applyGraphicsProfile(this.settings);
     this.startLoop();
+  }
+
+  private applyGraphicsProfile(settings: GameSettings) {
+    const profile = getGraphicsQualityProfile(
+      settings.graphicsQuality,
+      this.isSoftwareGl,
+      window.devicePixelRatio || 1
+    );
+
+    this.maxVisibleCasings = profile.maxCasings;
+    this.maxVisibleTracers = profile.maxTracers;
+
+    if (this.renderer) {
+      this.renderer.setPixelRatio(profile.pixelRatio);
+      this.renderer.shadowMap.enabled = profile.shadowsEnabled;
+      const w = this.mountEl.clientWidth || window.innerWidth;
+      const h = Math.max(1, this.mountEl.clientHeight || window.innerHeight);
+      this.renderer.setSize(w, h);
+    }
+
+    if (this.sunLight) {
+      this.sunLight.castShadow = profile.shadowsEnabled;
+      if (this.lastShadowMapSize !== profile.shadowMapSize) {
+        this.lastShadowMapSize = profile.shadowMapSize;
+        this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+      if (this.renderer) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
+
+    if (this.dustPoints) {
+      this.dustPoints.visible = profile.dustVisible;
+    }
+
+    if (this.scene?.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = profile.fogDensity;
+    }
+
+    this.botRigs.forEach((rig) => {
+      rig.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          (obj as THREE.Mesh).castShadow = profile.shadowsEnabled;
+        }
+      });
+    });
+
+    for (let i = profile.maxCasings; i < this.casingMeshes.length; i++) {
+      this.casingMeshes[i].visible = false;
+    }
+    for (let i = profile.maxTracers; i < this.tracers.length; i++) {
+      this.tracers[i].mesh.visible = false;
+      this.tracers[i].life = 0;
+    }
   }
 
   private createPoolsAndAtmosphere() {
@@ -338,10 +403,11 @@ export class FpsEngine {
       await initWasm();
 
       this.onLoadProgress({
-        percent: 20,
-        stageLabel: 'Iniciando Máquina Virtual Lua 5.5',
-        detailLabel: 'Evaluando scripts /scripts/weapons.lua y match_rules.lua...',
+        percent: 16,
+        stageLabel: 'Sincronizando Caché Nativa y Lua 5.5',
+        detailLabel: 'Hidratando almacenamiento local y evaluando scripts...',
       });
+      await hydrateAlphaRawFromNativeDisk();
       const [luaRuntime] = await Promise.all([
         initLuaRuntime(),
         soundEngine.preloadSounds(),
@@ -546,7 +612,7 @@ export class FpsEngine {
     cloned.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        m.castShadow = !this.isSoftwareGl;
+        m.castShadow = !this.isSoftwareGl && this.settings.graphicsQuality !== 'low';
         m.receiveShadow = true;
         const orig = m.material as THREE.MeshStandardMaterial;
         if (orig && orig.name) {
@@ -666,10 +732,15 @@ export class FpsEngine {
   }
 
   public updateSettings(next: GameSettings) {
+    const graphicsChanged =
+      next.graphicsQuality !== this.settings.graphicsQuality || next.fpsLimit !== this.settings.fpsLimit;
     this.settings = { ...next };
     this.camera.fov = next.fov;
     this.camera.updateProjectionMatrix();
     soundEngine.setVolume(next.volume);
+    if (graphicsChanged) {
+      this.applyGraphicsProfile(next);
+    }
     if (next.touchMode === 'always' && document.pointerLockElement === this.renderer.domElement) {
       document.exitPointerLock?.();
     }
@@ -897,11 +968,22 @@ export class FpsEngine {
   private cleanupListeners: () => void = () => {};
 
   private startLoop() {
-    this.lastTimeMs = performance.now();
+    this.lastTimeMs = performance.now() - 40;
     const tick = () => {
       if (this.destroyed) return;
+
+      if (!this.isSoftwareGl) {
+        this.frameId = requestAnimationFrame(tick);
+      }
+
       const now = performance.now();
-      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTimeMs) / 1000));
+      const elapsedMs = now - this.lastTimeMs;
+      const minIntervalMs = this.settings.fpsLimit === 30 ? 31.5 : 15.0;
+      if (!this.isSoftwareGl && elapsedMs < minIntervalMs) {
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, elapsedMs / 1000));
       this.lastTimeMs = now;
 
       this.updateFrame(dt);
@@ -909,8 +991,6 @@ export class FpsEngine {
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
-      } else {
-        this.frameId = requestAnimationFrame(tick);
       }
     };
 
@@ -1223,10 +1303,15 @@ export class FpsEngine {
       this.world.step_simulation(dt);
     }
     const data = this.world.get_casing_data();
+    const limit = Math.min(this.casingMeshes.length, this.maxVisibleCasings);
     for (let i = 0; i < this.casingMeshes.length; i++) {
+      const mesh = this.casingMeshes[i];
+      if (i >= limit) {
+        mesh.visible = false;
+        continue;
+      }
       const base = i * 7;
       const active = data[base] > 0.5;
-      const mesh = this.casingMeshes[i];
       mesh.visible = active;
       if (active) {
         mesh.position.set(data[base + 1], data[base + 2], data[base + 3]);
@@ -1373,7 +1458,8 @@ export class FpsEngine {
   }
 
   private spawnTracer(sx: number, sy: number, sz: number, ex: number, ey: number, ez: number) {
-    const t = this.tracers[this.tracerCursor % this.tracers.length];
+    const tracerPoolLimit = Math.max(1, Math.min(this.tracers.length, this.maxVisibleTracers));
+    const t = this.tracers[this.tracerCursor % tracerPoolLimit];
     this.tracerCursor++;
     _vecA.set(sx, sy, sz);
     _vecB.set(ex, ey, ez);

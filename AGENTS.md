@@ -17,8 +17,10 @@ Guía operativa para agentes de código que trabajen en **Metropolitano: Operaci
    - Los sonidos viven en `public/audio/*.ogg` bajo licencia CC0 y se cargan mediante `soundEngine.preloadSounds()`. No introducir dependencias con licencias incompatibles.
 5. **Scripts Lua 5.5**:
    - Mantener compatibilidad estricta con `wasmoon@2.0.0-next.0` (Lua 5.5): incluir siempre `global math, string, table` al principio de cualquier chunk que utilice `global`, crear un estado `LuaEngine` limpio por recarga en `src/lua/luaRuntime.ts`, y probar cualquier cambio contra `wasmoon`.
-6. **Tauri v2 y Android APK**:
-   - Mantener `src-tauri/gen/` y `src-tauri/target/` fuera de Git (`.gitignore`); cualquier permiso o ajuste inmersivo adicional de Android debe agregarse en `scripts/configure-android-manifest.mjs` para que se aplique automáticamente tras `tauri android init`.
+6. **Tauri v2, Android APK y Modo Offline**:
+   - Mantener `src-tauri/gen/` y `src-tauri/target/` fuera de Git (`.gitignore`) y `tsconfig.json` acotado a `src/` para evitar falsos errores `TS1490` sobre `tauri-codegen-assets/*.js` cacheados.
+   - Cualquier permiso, ajuste inmersivo, botón Atrás (`OnBackPressedCallback`), ciclo de vida (`onPause`/`onResume`) o tema oscuro de Android debe agregarse en `scripts/configure-android-manifest.mjs` para que se aplique automáticamente tras `tauri android init`.
+   - Mantener las tipografías empaquetadas localmente (`@fontsource/*`) sin enlaces externos en `index.html` y persistir ajustes/Alpha en disco nativo (`src/game/nativeStorageBridge.ts` → `src-tauri/src/lib.rs`).
    - El canal Alpha Tester (`alphaRawUpdater.ts`) debe exigir aceptación explícita del usuario antes de descargar scripts desde `github.com/LuisAlejandro544/Poly` y nunca romper el arranque si una descarga falla.
 7. **Seguridad**:
    - No incrustar secretos ni claves API en el cliente. Cualquier integración externa debe usar variables de entorno documentadas en `.env.example`.

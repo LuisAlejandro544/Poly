@@ -5,7 +5,7 @@
  * y descargar parches experimentales desde https://github.com/LuisAlejandro544/Poly.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -13,10 +13,11 @@ import {
   Code2,
   Download,
   FlaskConical,
+  HardDrive,
   RotateCcw,
   Sliders,
 } from 'lucide-react';
-import type { GameSettings, TouchMode } from '../game/types';
+import type { FpsLimit, GameSettings, GraphicsQuality, TouchMode } from '../game/types';
 import {
   clearAlphaRawOverrides,
   GITHUB_REPO_URL,
@@ -25,6 +26,10 @@ import {
   syncAlphaRawFromGithub,
   type AlphaRawState,
 } from '../game/alphaRawUpdater';
+import {
+  fetchNativeStorageStats,
+  type NativeStorageStats,
+} from '../game/nativeStorageBridge';
 import { soundEngine } from '../audio/soundEngine';
 import type { LuaSourceMode } from '../lua/luaRuntime';
 
@@ -62,6 +67,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [alphaBusy, setAlphaBusy] = useState(false);
   const [alphaStatusMsg, setAlphaStatusMsg] = useState<string | null>(alphaWarning);
   const [alphaStatusIsError, setAlphaStatusIsError] = useState(Boolean(alphaWarning));
+  const [storageStats, setStorageStats] = useState<NativeStorageStats | null>(null);
+
+  useEffect(() => {
+    if (tab === 'alpha') {
+      void fetchNativeStorageStats().then(setStorageStats);
+    }
+  }, [tab]);
 
   const handleApplyLua = async () => {
     soundEngine.playUiClick(true);
@@ -117,6 +129,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         setRCode(result.rulesLua);
         onApplyAlphaColliders(result.collidersJson);
         setAlphaState(result.state);
+        void fetchNativeStorageStats().then(setStorageStats);
         const shaLabel = result.commitSha ? ` · commit ${result.commitSha}` : '';
         const msgLabel = result.commitMessage ? ` ("${result.commitMessage}")` : '';
         setAlphaStatusMsg(
@@ -139,7 +152,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     soundEngine.playUiClick(false);
     setAlphaBusy(true);
     try {
-      const next = clearAlphaRawOverrides();
+      const next = await clearAlphaRawOverrides();
       setAlphaState(next);
       const bundled = await onRestoreBundledLua();
       onApplyAlphaColliders(null);
@@ -147,6 +160,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         setWCode(bundled.weaponsSource);
         setRCode(bundled.rulesSource);
       }
+      void fetchNativeStorageStats().then(setStorageStats);
       setAlphaStatusMsg('Versión estable local restaurada correctamente.');
       setAlphaStatusIsError(false);
     } catch (err) {
@@ -302,6 +316,77 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 ))}
               </div>
             </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-semibold text-slate-300 uppercase tracking-wider">
+                  Calidad Gráfica 3D
+                </span>
+                <span className="font-mono-tabular font-bold text-amber-400">
+                  {settings.graphicsQuality === 'low'
+                    ? 'Sin sombras · Máx. fluidez'
+                    : settings.graphicsQuality === 'medium'
+                      ? 'Sombras 512px · Equilibrada'
+                      : 'Sombras 1024px · Máx. detalle'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { id: 'low', label: 'Baja' },
+                  { id: 'medium', label: 'Media' },
+                  { id: 'high', label: 'Alta' },
+                ] as Array<{ id: GraphicsQuality; label: string }>).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiClick(false);
+                      onUpdateSettings({ ...settings, graphicsQuality: opt.id });
+                    }}
+                    className={`py-2 px-2 text-xs font-bold cursor-pointer ${
+                      settings.graphicsQuality === opt.id
+                        ? 'engine-btn-primary'
+                        : 'engine-btn text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-semibold text-slate-300 uppercase tracking-wider">
+                  Límite de FPS
+                </span>
+                <span className="font-mono-tabular font-bold text-amber-400">
+                  {settings.fpsLimit === 30 ? '30 FPS · Ahorro batería' : '60 FPS · Fluido'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {([
+                  { id: 30, label: '30 FPS' },
+                  { id: 60, label: '60 FPS' },
+                ] as Array<{ id: FpsLimit; label: string }>).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiClick(false);
+                      onUpdateSettings({ ...settings, fpsLimit: opt.id });
+                    }}
+                    className={`py-2 px-2 text-xs font-bold cursor-pointer ${
+                      settings.fpsLimit === opt.id
+                        ? 'engine-btn-primary'
+                        : 'engine-btn text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 
@@ -379,7 +464,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-slate-900/70 border border-white/10 p-3.5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs bg-slate-900/70 border border-white/10 p-3.5">
               <div>
                 <span className="text-slate-400 block uppercase tracking-wider">Canal activo</span>
                 <span className="font-semibold text-slate-100">{activeSourceLabel}</span>
@@ -392,6 +477,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                         alphaState.lastCommitSha ? ` · ${alphaState.lastCommitSha}` : ''
                       }`
                     : 'Sin descargas todavía'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-400 flex items-center gap-1 uppercase tracking-wider">
+                  <HardDrive className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Disco / Caché</span>
+                </span>
+                <span className="font-mono-tabular text-slate-100">
+                  {storageStats
+                    ? `${storageStats.backend === 'tauri-fs' ? 'Nativo APK' : 'Web Local'} · ${storageStats.fileCount} arch. (${Math.max(1, Math.round(storageStats.totalBytes / 1024))} KB)`
+                    : 'Calculando...'}
                 </span>
               </div>
             </div>
