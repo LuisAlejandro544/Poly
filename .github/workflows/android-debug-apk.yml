@@ -1,12 +1,6 @@
 name: Build Android Debug APK (Tauri v2 + Rust + Lua 5.5)
 
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 env:

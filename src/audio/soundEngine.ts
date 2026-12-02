@@ -5,6 +5,8 @@
  * con atenuación por distancia y paneo estéreo posicional 3D para disparos de bots.
  */
 
+import { loadActiveAlphaReleaseBinary } from '../game/alphaReleaseUpdater';
+
 export type SoundEffectKey =
   | 'ak47_shot'
   | 'pistol_9mm_shot'
@@ -72,6 +74,11 @@ class TacticalSoundEngine {
         await Promise.all(
           entries.map(async ([key, url]) => {
             try {
+              const overrideBytes = await loadActiveAlphaReleaseBinary(`audio/${key}.ogg`);
+              if (overrideBytes) {
+                this.rawBuffers.set(key, overrideBytes.slice().buffer);
+                return;
+              }
               const res = await fetch(url);
               if (!res.ok) return;
               const arr = await res.arrayBuffer();
@@ -85,6 +92,13 @@ class TacticalSoundEngine {
     }
     await this.fetchPromise;
     await this.decodePendingBuffers();
+  }
+
+  public async reloadSoundsWithAlphaOverrides(): Promise<void> {
+    this.fetchPromise = null;
+    this.rawBuffers.clear();
+    this.decodedBuffers.clear();
+    await this.preloadSounds();
   }
 
   private async decodePendingBuffers(): Promise<void> {

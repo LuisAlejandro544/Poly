@@ -4,20 +4,21 @@
 Aplicación móvil horizontal Android APK (Tauri v2) y web (Vite + React 19 + TypeScript) que renderiza un FPS táctico 3D con Three.js, físicas AABB + balística + **IA Táctica A\*** unificadas en Rust WebAssembly y balanceo dinámico en Lua 5.5 (`wasmoon`), con canal opcional Alpha Tester vía GitHub Raw.
 
 ## Puntos de Entrada Clave
-- **Inicio Web**: `index.html` → `src/main.tsx` (fuentes offline `@fontsource/*`) → `src/App.tsx`
+- **Inicio Web**: `index.html` → `src/main.tsx` (fuentes offline `@fontsource/*`, hidrata `alphaReleaseUpdater` y arranca `alpha-release/web/alpha-app.js` + `alpha-app.css` desde `Blob` URL si está activo, con respaldo automático a `src/App.tsx`)
 - **Shell Nativo Tauri v2**: `src-tauri/src/lib.rs` (comandos de disco DLC/caché) + `src-tauri/tauri.conf.json` (`frontendDist: ../dist`)
 - **Motor 3D**: `src/game/fpsEngine.ts` (`FpsEngine`, calidad gráfica `low`/`medium`/`high` y límite `30`/`60` FPS)
 - **Núcleo Físico e IA Táctica A\***: `rust-engine/src/lib.rs` → `src/wasm/pkg/tactical_core.js` (`TacticalWorld`)
 - **Motor de Audio**: `src/audio/soundEngine.ts` (`TacticalSoundEngine`, `.ogg` CC0 en `public/audio/`, pausa en segundo plano)
 - **VM Lua 5.5**: `src/lua/luaRuntime.ts` (`initLuaRuntime`, crea estado limpio en cada recarga + respaldo automático Alpha)
-- **Almacenamiento Nativo y Ajustes**: `src/game/nativeStorageBridge.ts` + `src/game/settingsStorage.ts` + `src/game/alphaRawUpdater.ts`
-- **Puente Móvil / APK Inmersivo**: `src/game/mobileDeviceBridge.ts` + `scripts/configure-android-manifest.mjs` (`AndroidManifest.xml`, `MainActivity.kt` con botón Atrás + `onPause`/`onResume`, `themes.xml` y Adaptive Icon oscuro)
-- **CI Android Debug APK**: `.github/workflows/android-debug-apk.yml`
+- **Almacenamiento Nativo y Ajustes**: `src/game/nativeStorageBridge.ts` (Tauri FS + IndexedDB binario) + `src/game/settingsStorage.ts` + `src/game/alphaRawUpdater.ts` + `src/game/alphaReleaseUpdater.ts`
+- **Puente Móvil / APK Inmersivo**: `src/game/mobileDeviceBridge.ts` + `scripts/configure-android-manifest.mjs` (`AndroidManifest.xml`, `MainActivity.kt` con `MetropolitanoNativeHttp`, botón Atrás y `onPause`/`onResume`, `themes.xml` y Adaptive Icon oscuro)
+- **CI Manuales**: `.github/workflows/android-debug-apk.yml` (APKs 32/64 bits, solo `workflow_dispatch`) y `.github/workflows/alpha-latest-release.yml` (Pre-release `alpha-latest` incremental contra tag previo: compila solo `.wasm` o `VITE_ALPHA_BUNDLE=true` `alpha-app.js`/`alpha-app.css` y activos modificados, solo `workflow_dispatch`)
 
 ## Contratos Críticos
-- `TacticalWorld` (`src/wasm/pkg/tactical_core.d.ts`) recibe `reset_match(allies, hostiles, targetScore, botAccuracy)` y ejecuta en Rust WASM la simulación completa de bots (A* 72×72 + cobertura + combate), jugador, marcador, colisiones, raycasts y casquillos.
+- `TacticalWorld` (`src/wasm/pkg/tactical_core.d.ts`) recibe `reset_match(allies, hostiles, targetScore, botAccuracy)` y ejecuta en Rust WASM la simulación completa de bots (A* 72×72 + cobertura + combate), jugador, marcador, colisiones, raycasts y casquillos. Si `alpha-release/wasm/tactical_core_bg.wasm` está activo, `FpsEngine` lo inicializa con respaldo automático al `.wasm` empaquetado si falla.
+- `src/main.tsx` ejecuta `bootstrap()` protegido por `window.__METROPOLITANO_ALPHA_BOOTED__`: si la descarga incremental en `alpha-release/web/alpha-app.js` falla o lanza error antes de montar React, registra el fallo en `markAlphaReleaseFallbackError(...)` y monta `./App.tsx` sin romper la app.
 - `LuaRuntimeState` requiere `Lua.load({ wasmFile })` + creación de `createState()` nuevo en cada `evaluateScripts()` para evitar el error `global 'WEAPONS' already defined` en Lua 5.5; cada `.lua` con `global` debe incluir `global math, string, table` en cabecera.
-- `MainActivity.kt` invoca `window.__METROPOLITANO_HANDLE_BACK__()` al pulsar Atrás y emite `metropolitano-lifecycle` (`pause`/`resume`) para pausar partidas y WebAudio automáticamente.
+- `MainActivity.kt` invoca `window.__METROPOLITANO_HANDLE_BACK__()` al pulsar Atrás, emite `metropolitano-lifecycle` (`pause`/`resume`) y expone `MetropolitanoNativeHttp.fetchBase64()` para descargar assets desde GitHub Releases sin bloqueo CORS en WebView.
 - `tsconfig.json` debe mantener `"include": ["src"]` para que `npm run lint` no analice archivos binarios `.js` en `src-tauri/target/`.
 - `PlayingHUD` espera coordenadas de minimapa en rango `[-38, 38]` (X, Z) consistentes con `metropolitanoColliders.json`, y prioriza controles táctiles ergonómicos móviles sin pistas de teclado/PC en UI.
 

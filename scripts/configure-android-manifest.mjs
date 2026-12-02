@@ -55,17 +55,25 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.Base64
 import android.view.View
 import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.util.concurrent.Executors
 
 class MainActivity : TauriActivity() {
   private var webViewRef: WebView? = null
+  private val httpExecutor = Executors.newFixedThreadPool(3)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -99,6 +107,12 @@ class MainActivity : TauriActivity() {
     webView.settings.databaseEnabled = true
     webView.settings.mediaPlaybackRequiresUserGesture = false
     webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+    webView.addJavascriptInterface(NativeHttpBridge(), "MetropolitanoNativeHttp")
+  }
+
+  override fun onDestroy() {
+    httpExecutor.shutdownNow()
+    super.onDestroy()
   }
 
   override fun onPause() {
@@ -122,6 +136,81 @@ class MainActivity : TauriActivity() {
     super.onWindowFocusChanged(hasFocus)
     if (hasFocus) {
       applyImmersiveFullscreen()
+    }
+  }
+
+  inner class NativeHttpBridge {
+    private val allowedHosts = setOf(
+      "github.com",
+      "api.github.com",
+      "raw.githubusercontent.com",
+      "objects.githubusercontent.com",
+      "release-assets.githubusercontent.com"
+    )
+
+    private fun isAllowedUrl(urlString: String): Boolean {
+      return try {
+        val uri = URI(urlString)
+        val host = uri.host?.lowercase() ?: return false
+        uri.scheme?.lowercase() == "https" && allowedHosts.contains(host)
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    @JavascriptInterface
+    fun fetchBase64(requestId: String, urlString: String) {
+      httpExecutor.execute {
+        var currentUrl = urlString
+        var status = 0
+        var payload = ""
+        var ok = false
+        try {
+          for (hop in 0..5) {
+            if (!isAllowedUrl(currentUrl)) {
+              throw SecurityException("Host no permitido para descarga Alpha: $currentUrl")
+            }
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+              instanceFollowRedirects = false
+              connectTimeout = 15000
+              readTimeout = 45000
+              setRequestProperty("User-Agent", "Metropolitano-Tactical-APK/0.2")
+            }
+            try {
+              status = conn.responseCode
+              if (status in 300..399) {
+                val loc = conn.getHeaderField("Location")
+                  ?: throw IllegalStateException("Redirección sin Location (HTTP $status)")
+                currentUrl = URI(currentUrl).resolve(loc).toString()
+                continue
+              }
+              if (status in 200..299) {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                payload = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                ok = true
+              } else {
+                payload = "HTTP $status"
+              }
+              break
+            } finally {
+              conn.disconnect()
+            }
+          }
+        } catch (err: Exception) {
+          payload = err.message ?: err.javaClass.simpleName
+          ok = false
+        }
+
+        val jsCall =
+          "window.__METROPOLITANO_ON_HTTP_RESULT__ && window.__METROPOLITANO_ON_HTTP_RESULT__(" +
+            JSONObject.quote(requestId) + "," +
+            ok + "," +
+            status + "," +
+            JSONObject.quote(payload) + ")"
+        webViewRef?.post {
+          webViewRef?.evaluateJavascript(jsCall, null)
+        }
+      }
     }
   }
 

@@ -39,6 +39,11 @@ import type {
 import { soundEngine } from '../audio/soundEngine';
 import { getActiveAlphaRawOverrides, hydrateAlphaRawFromNativeDisk } from './alphaRawUpdater';
 import {
+  hydrateAlphaReleaseFromDisk,
+  loadActiveAlphaReleaseBinary,
+  markAlphaReleaseFallbackError,
+} from './alphaReleaseUpdater';
+import {
   acquireCombatDisplayLock,
   releaseCombatDisplayLock,
   triggerTacticalVibration,
@@ -100,6 +105,8 @@ export class FpsEngine {
   private luaRuntime: LuaRuntimeState | null = null;
   private world: TacticalWorld | null = null;
   private assets: BlenderAssetBundle | null = null;
+  private alphaReleaseWarning: string | null = null;
+  private usingAlphaReleaseWasm = false;
 
   // Escena del mapa y entidades
   private mapRoot: THREE.Object3D | null = null;
@@ -397,17 +404,34 @@ export class FpsEngine {
     try {
       this.onLoadProgress({
         percent: 8,
-        stageLabel: 'Inicializando WebAssembly de Rust',
-        detailLabel: 'Cargando motor de colisiones AABB, físicas y raycasting...',
+        stageLabel: 'Sincronizando Caché Nativa y Rust WASM',
+        detailLabel: 'Hidratando almacenamiento local y preparando WebAssembly...',
       });
-      await initWasm();
+      await Promise.all([
+        hydrateAlphaRawFromNativeDisk(),
+        hydrateAlphaReleaseFromDisk(),
+      ]);
+
+      const customWasmBytes = await loadActiveAlphaReleaseBinary('wasm/tactical_core_bg.wasm');
+      if (customWasmBytes) {
+        try {
+          await initWasm(customWasmBytes);
+          this.usingAlphaReleaseWasm = true;
+        } catch (err) {
+          const reason = `El .wasm experimental de alpha-latest falló (${err instanceof Error ? err.message : String(err)}); se restauró el núcleo local.`;
+          this.alphaReleaseWarning = reason;
+          await markAlphaReleaseFallbackError(reason);
+          await initWasm();
+        }
+      } else {
+        await initWasm();
+      }
 
       this.onLoadProgress({
-        percent: 16,
-        stageLabel: 'Sincronizando Caché Nativa y Lua 5.5',
-        detailLabel: 'Hidratando almacenamiento local y evaluando scripts...',
+        percent: 18,
+        stageLabel: 'Inicializando Lua 5.5 y Audio Táctico',
+        detailLabel: 'Evaluando scripts y cargando muestras .ogg...',
       });
-      await hydrateAlphaRawFromNativeDisk();
       const [luaRuntime] = await Promise.all([
         initLuaRuntime(),
         soundEngine.preloadSounds(),
@@ -748,6 +772,14 @@ export class FpsEngine {
 
   public getLuaRuntime(): LuaRuntimeState | null {
     return this.luaRuntime;
+  }
+
+  public getAlphaReleaseWarning(): string | null {
+    return this.alphaReleaseWarning;
+  }
+
+  public isUsingAlphaReleaseWasm(): boolean {
+    return this.usingAlphaReleaseWasm;
   }
 
   public selectArmoryWeapon(id: WeaponId) {

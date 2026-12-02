@@ -14,9 +14,11 @@ import {
   Download,
   FlaskConical,
   HardDrive,
+  Package,
   RotateCcw,
   Sliders,
 } from 'lucide-react';
+import { AlphaReleasePanel } from './AlphaReleasePanel';
 import type { FpsLimit, GameSettings, GraphicsQuality, TouchMode } from '../game/types';
 import {
   clearAlphaRawOverrides,
@@ -39,6 +41,8 @@ interface SettingsScreenProps {
   rulesLua: string;
   luaSourceMode: LuaSourceMode;
   alphaWarning: string | null;
+  alphaReleaseWarning: string | null;
+  usingAlphaReleaseWasm: boolean;
   onUpdateSettings: (next: GameSettings) => void;
   onApplyLua: (weaponsCode: string, rulesCode: string) => Promise<string | null>;
   onApplyAlphaColliders: (collidersJson: string | null) => void;
@@ -52,13 +56,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   rulesLua,
   luaSourceMode,
   alphaWarning,
+  alphaReleaseWarning,
+  usingAlphaReleaseWasm,
   onUpdateSettings,
   onApplyLua,
   onApplyAlphaColliders,
   onRestoreBundledLua,
   onBack,
 }) => {
-  const [tab, setTab] = useState<'engine' | 'lua' | 'alpha'>('engine');
+  const [tab, setTab] = useState<'engine' | 'lua' | 'alpha' | 'alpha-release'>('engine');
   const [wCode, setWCode] = useState(weaponsLua);
   const [rCode, setRCode] = useState(rulesLua);
   const [luaMessage, setLuaMessage] = useState<string | null>(null);
@@ -236,6 +242,20 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             >
               <FlaskConical className="w-4 h-4" />
               <span>ALPHA TESTER (RAW)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick(false);
+                setTab('alpha-release');
+              }}
+              className={`px-4 py-2 flex items-center gap-2 text-sm font-bold cursor-pointer ${
+                tab === 'alpha-release' ? 'engine-btn-primary' : 'engine-btn text-slate-200'
+              }`}
+            >
+              <Package className="w-4 h-4" />
+              <span>ALPHA RELEASE</span>
             </button>
           </div>
         </div>
@@ -556,6 +576,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               </button>
             </div>
           </div>
+        )}
+
+        {tab === 'alpha-release' && (
+          <AlphaReleasePanel
+            alphaReleaseWarning={alphaReleaseWarning}
+            usingAlphaReleaseWasm={usingAlphaReleaseWasm}
+          />
         )}
       </div>
     </div>

@@ -15,6 +15,141 @@ export interface NativeStorageStats {
 }
 
 const WEB_STORAGE_PREFIX = 'metropolitano_dlc_text:';
+const WEB_IDB_NAME = 'metropolitano_dlc_bin_v1';
+const WEB_IDB_STORE = 'files';
+
+function openWebBinaryDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = indexedDB.open(WEB_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(WEB_IDB_STORE)) {
+          db.createObjectStore(WEB_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbPutBytes(key: string, data: Uint8Array): Promise<void> {
+  const db = await openWebBinaryDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(WEB_IDB_STORE, 'readwrite');
+      tx.objectStore(WEB_IDB_STORE).put(data.slice().buffer, key);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+async function idbGetBytes(key: string): Promise<Uint8Array | null> {
+  const db = await openWebBinaryDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(WEB_IDB_STORE, 'readonly');
+      const req = tx.objectStore(WEB_IDB_STORE).get(key);
+      req.onsuccess = () => {
+        const val = req.result as ArrayBuffer | Uint8Array | undefined;
+        db.close();
+        if (!val) {
+          resolve(null);
+        } else if (val instanceof Uint8Array) {
+          resolve(val);
+        } else {
+          resolve(new Uint8Array(val));
+        }
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    } catch {
+      db.close();
+      resolve(null);
+    }
+  });
+}
+
+async function idbDeletePrefix(prefix: string): Promise<void> {
+  const db = await openWebBinaryDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(WEB_IDB_STORE, 'readwrite');
+      const store = tx.objectStore(WEB_IDB_STORE);
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        if (typeof cursor.key === 'string' && cursor.key.startsWith(prefix)) {
+          cursor.delete();
+        }
+        cursor.continue();
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    } catch {
+      db.close();
+      resolve();
+    }
+  });
+}
+
+async function idbStats(): Promise<{ fileCount: number; totalBytes: number }> {
+  const db = await openWebBinaryDb();
+  if (!db) return { fileCount: 0, totalBytes: 0 };
+  return new Promise((resolve) => {
+    let fileCount = 0;
+    let totalBytes = 0;
+    try {
+      const tx = db.transaction(WEB_IDB_STORE, 'readonly');
+      const req = tx.objectStore(WEB_IDB_STORE).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const val = cursor.value as ArrayBuffer | Uint8Array | undefined;
+        fileCount += 1;
+        totalBytes += val ? val.byteLength : 0;
+        cursor.continue();
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve({ fileCount, totalBytes });
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve({ fileCount, totalBytes });
+      };
+    } catch {
+      db.close();
+      resolve({ fileCount: 0, totalBytes: 0 });
+    }
+  });
+}
 
 export function isNativeTauriRuntime(): boolean {
   try {
@@ -64,18 +199,21 @@ export async function savePersistentBytes(relativePath: string, data: Uint8Array
       bytes: Array.from(data),
     });
   }
+  await idbPutBytes(relativePath, data);
   return data.byteLength;
 }
 
 export async function loadPersistentBytes(relativePath: string): Promise<Uint8Array | null> {
-  if (!isNativeTauriRuntime()) return null;
-  try {
-    const raw = await invoke<number[] | null>('load_dlc_bytes', { relativePath });
-    if (!raw) return null;
-    return new Uint8Array(raw);
-  } catch {
-    return null;
+  if (isNativeTauriRuntime()) {
+    try {
+      const raw = await invoke<number[] | null>('load_dlc_bytes', { relativePath });
+      if (!raw) return null;
+      return new Uint8Array(raw);
+    } catch {
+      return null;
+    }
   }
+  return await idbGetBytes(relativePath);
 }
 
 export async function clearPersistentSubdir(subdir: string): Promise<void> {
@@ -86,6 +224,7 @@ export async function clearPersistentSubdir(subdir: string): Promise<void> {
       // Ignorar si no existe
     }
   }
+  await idbDeletePrefix(`${subdir}/`);
   try {
     const prefix = `${WEB_STORAGE_PREFIX}${subdir}/`;
     for (let i = window.localStorage.length - 1; i >= 0; i--) {
@@ -123,6 +262,10 @@ export async function fetchNativeStorageStats(): Promise<NativeStorageStats> {
   } catch {
     // Ignorar
   }
+
+  const binStats = await idbStats();
+  fileCount += binStats.fileCount;
+  totalBytes += binStats.totalBytes;
 
   return {
     backend: 'web-storage',

@@ -190,3 +190,100 @@ export function sanitizeGameSettings(
     fpsLimit,
   };
 }
+
+export type AlphaReleaseCategory = 'wasm' | 'web' | 'models' | 'audio';
+
+export interface AlphaReleaseManifestFile {
+  assetName: string;
+  logicalPath: string;
+  bytes: number;
+  sha256: string | null;
+}
+
+export interface AlphaReleaseManifest {
+  tag: string;
+  commitSha: string | null;
+  builtAt: string | null;
+  files: AlphaReleaseManifestFile[];
+}
+
+export function isSafeAlphaLogicalPath(logicalPath: string): boolean {
+  if (!logicalPath || logicalPath.startsWith('/') || logicalPath.includes('..') || logicalPath.includes('\\')) {
+    return false;
+  }
+  return /^(wasm\/[a-zA-Z0-9_.-]+\.wasm|web\/[a-zA-Z0-9_.-]+\.(js|css)|models\/[a-zA-Z0-9_.-]+\.glb|audio\/[a-zA-Z0-9_.-]+\.ogg)$/.test(
+    logicalPath
+  );
+}
+
+export function getAlphaCategoryFromPath(logicalPath: string): AlphaReleaseCategory | null {
+  if (logicalPath.startsWith('wasm/') && logicalPath.endsWith('.wasm')) return 'wasm';
+  if (logicalPath.startsWith('web/') && (logicalPath.endsWith('.js') || logicalPath.endsWith('.css'))) {
+    return 'web';
+  }
+  if (logicalPath.startsWith('models/') && logicalPath.endsWith('.glb')) return 'models';
+  if (logicalPath.startsWith('audio/') && logicalPath.endsWith('.ogg')) return 'audio';
+  return null;
+}
+
+export function parseAlphaReleaseManifest(rawJson: string): AlphaReleaseManifest | null {
+  try {
+    const data = JSON.parse(rawJson) as Partial<AlphaReleaseManifest>;
+    if (!data || typeof data !== 'object' || !Array.isArray(data.files)) {
+      return null;
+    }
+
+    const files: AlphaReleaseManifestFile[] = [];
+    for (const item of data.files) {
+      if (!item || typeof item !== 'object') continue;
+      const assetName = typeof item.assetName === 'string' ? item.assetName.trim() : '';
+      const logicalPath = typeof item.logicalPath === 'string' ? item.logicalPath.trim() : '';
+      const bytes = typeof item.bytes === 'number' && Number.isFinite(item.bytes) && item.bytes > 0 ? item.bytes : 0;
+      const sha256 = typeof item.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(item.sha256) ? item.sha256 : null;
+
+      if (!assetName || assetName.includes('/') || assetName.includes('..')) continue;
+      if (!isSafeAlphaLogicalPath(logicalPath)) continue;
+
+      files.push({ assetName, logicalPath, bytes, sha256 });
+    }
+
+    if (files.length === 0) return null;
+
+    return {
+      tag: typeof data.tag === 'string' && data.tag ? data.tag : 'alpha-latest',
+      commitSha: typeof data.commitSha === 'string' && data.commitSha ? data.commitSha : null,
+      builtAt: typeof data.builtAt === 'string' && data.builtAt ? data.builtAt : null,
+      files,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function isAllowedGithubReleaseUrl(urlString: string): boolean {
+  try {
+    const parsed = new URL(urlString);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'github.com') {
+      return parsed.pathname.startsWith('/LuisAlejandro544/Poly/releases/');
+    }
+    if (host === 'api.github.com') {
+      return parsed.pathname.startsWith('/repos/LuisAlejandro544/Poly/releases');
+    }
+    return (
+      host === 'objects.githubusercontent.com' ||
+      host === 'release-assets.githubusercontent.com'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function formatBytesLabel(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}

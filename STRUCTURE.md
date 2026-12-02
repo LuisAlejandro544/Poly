@@ -4,7 +4,8 @@
 .
 ├── .github/
 │   └── workflows/
-│       └── android-debug-apk.yml # CI/CD: Rust WASM + Lua 5.5 + 2 APKs Debug Tauri v2 (64 bits y 32 bits)
+│       ├── android-debug-apk.yml    # CI manual (workflow_dispatch): Rust WASM + Lua 5.5 + 2 APKs Debug Tauri v2 (64 bits y 32 bits)
+│       └── alpha-latest-release.yml # CI manual incremental (workflow_dispatch): compila solo lo nuevo (.wasm, alpha-app.js/css, .glb/.ogg) en Pre-release alpha-latest
 ├── blender_scripts/              # Generadores Python/Blender para modelos .glb y colisiones
 │   ├── common_utils.py           # Utilidades PBR, bmesh y exportador glTF/GLB
 │   ├── build_metropolitano.py    # Mapa urbano + exportador de metropolitanoColliders.json
@@ -20,20 +21,22 @@
 │   ├── Cargo.toml
 │   └── src/lib.rs                # TacticalWorld: colisiones AABB, raycasting, casquillos e IA táctica A* 72×72
 ├── scripts/
-│   └── configure-android-manifest.mjs # Parchea AndroidManifest.xml, MainActivity.kt (inmersivo, Atrás y ciclo de vida), themes.xml e íconos adaptativos
+│   └── configure-android-manifest.mjs # Parchea AndroidManifest.xml, MainActivity.kt (inmersivo, MetropolitanoNativeHttp, Atrás y ciclo de vida), themes.xml e íconos adaptativos
 ├── src/
+│   ├── main.tsx                  # Arranque offline (@fontsource/*) + cargador dinámico Blob/CSS de alpha-app.js con respaldo a App.tsx
 │   ├── App.tsx                   # Orquestador de pantallas, botón Atrás Android, ciclo de vida y motor WebGL
 │   ├── audio/
-│   │   └── soundEngine.ts        # Reproductor Web Audio API sobre muestras .ogg + paneo 3D y pausa en segundo plano
-│   ├── components/               # UI modular React móvil horizontal (Título, Carga, Armería, Ajustes/Calidad/FPS/Lua/Alpha, HUD, Táctil)
+│   │   └── soundEngine.ts        # Reproductor Web Audio API sobre muestras .ogg (empaquetadas o alpha-latest) + paneo 3D
+│   ├── components/               # UI modular React móvil horizontal (Título, Carga, Armería, Ajustes/Lua/Alpha Raw/AlphaReleasePanel, HUD, Táctil)
 │   ├── game/
 │   │   ├── alphaRawUpdater.ts    # Descarga y caché Alpha Tester desde GitHub Raw con respaldo en disco nativo
-│   │   ├── blenderAssetLoader.ts # Cargador cacheado de .glb con clonación de esqueletos
+│   │   ├── alphaReleaseUpdater.ts# Descarga incremental SHA-256 y caché (alpha-app.js/css, .wasm, .glb, .ogg) desde Pre-release alpha-latest
+│   │   ├── blenderAssetLoader.ts # Cargador cacheado de .glb (empaquetados o alpha-latest) con clonación de esqueletos
 │   │   ├── fpsEngine.ts          # Motor Three.js + calidad gráfica (Baja/Media/Alta) + límite FPS (30/60) + Rust WASM
 │   │   ├── metropolitanoColliders.json # 46 cajas AABB sincronizadas con Metropolitano
 │   │   ├── mobileDeviceBridge.ts # Puente móvil/APK: pantalla completa, WakeLock, bloqueo horizontal y vibración
-│   │   ├── nativeStorageBridge.ts# Puente de almacenamiento en disco nativo Tauri v2 (texto y binarios) con fallback web
-│   │   ├── rules.ts / rules.test.ts    # Reglas puras de dispersión, munición, perfiles gráficos, FPS y sanitización de ajustes
+│   │   ├── nativeStorageBridge.ts# Puente de almacenamiento en disco nativo Tauri v2 (texto y binarios) con respaldo IndexedDB/localStorage
+│   │   ├── rules.ts / rules.test.ts    # Reglas puras de dispersión, munición, perfiles gráficos, FPS y manifiestos alpha-latest
 │   │   ├── settingsStorage.ts    # Persistencia de configuración en disco nativo APK + localStorage
 │   │   └── types.ts              # Tipos compartidos HUD, colisiones, calidad gráfica, FPS y entrada virtual
 │   ├── lua/
@@ -51,5 +54,5 @@
 ├── index.html                    # Entrada HTML y metadatos (100% offline, sin fuentes externas)
 ├── package.json                  # Dependencias npm (@tauri-apps/api, @fontsource/*, etc.) y scripts
 ├── tsconfig.json                 # Configuración TypeScript acotada a src/ (excluye src-tauri y rust-engine)
-└── vite.config.ts                # Configuración Vite 8 (puerto 3000, host 0.0.0.0)
+└── vite.config.ts                # Configuración Vite 8 (puerto 3000, host 0.0.0.0 y modo VITE_ALPHA_BUNDLE=true)
 ```

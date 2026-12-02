@@ -7,9 +7,14 @@ import {
   computeAccuracyPercent,
   computeWeaponSpread,
   consumeAmmo,
+  formatBytesLabel,
   formatMatchClock,
+  getAlphaCategoryFromPath,
   getGraphicsQualityProfile,
   getNextWeaponId,
+  isAllowedGithubReleaseUrl,
+  isSafeAlphaLogicalPath,
+  parseAlphaReleaseManifest,
   sanitizeGameSettings,
 } from './rules';
 import type { GameSettings } from './types';
@@ -132,4 +137,60 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds', () => {
   assert.equal(sanitized.fpsLimit, 30);
   assert.equal(sanitized.touchMode, 'always');
   assert.equal(sanitized.botsPerTeam, 4);
+});
+
+test('alpha-latest manifest parser filters unsafe paths and validates URLs', () => {
+  assert.equal(isSafeAlphaLogicalPath('wasm/tactical_core_bg.wasm'), true);
+  assert.equal(isSafeAlphaLogicalPath('web/alpha-app.js'), true);
+  assert.equal(isSafeAlphaLogicalPath('web/alpha-app.css'), true);
+  assert.equal(isSafeAlphaLogicalPath('models/metropolitano.glb'), true);
+  assert.equal(isSafeAlphaLogicalPath('audio/ak47_shot.ogg'), true);
+  assert.equal(isSafeAlphaLogicalPath('../secret.wasm'), false);
+  assert.equal(isSafeAlphaLogicalPath('scripts/evil.js'), false);
+
+  assert.equal(getAlphaCategoryFromPath('wasm/tactical_core_bg.wasm'), 'wasm');
+  assert.equal(getAlphaCategoryFromPath('web/alpha-app.js'), 'web');
+  assert.equal(getAlphaCategoryFromPath('web/alpha-app.css'), 'web');
+  assert.equal(getAlphaCategoryFromPath('models/rifle_762.glb'), 'models');
+  assert.equal(getAlphaCategoryFromPath('audio/ui_click.ogg'), 'audio');
+  assert.equal(getAlphaCategoryFromPath('other/file.txt'), null);
+
+  assert.equal(
+    isAllowedGithubReleaseUrl('https://github.com/LuisAlejandro544/Poly/releases/download/alpha-latest/tactical_core_bg.wasm'),
+    true
+  );
+  assert.equal(
+    isAllowedGithubReleaseUrl('https://api.github.com/repos/LuisAlejandro544/Poly/releases/tags/alpha-latest'),
+    true
+  );
+  assert.equal(isAllowedGithubReleaseUrl('http://github.com/LuisAlejandro544/Poly/releases/download/alpha-latest/a.wasm'), false);
+  assert.equal(isAllowedGithubReleaseUrl('https://evil.example.com/a.wasm'), false);
+
+  const parsed = parseAlphaReleaseManifest(
+    JSON.stringify({
+      tag: 'alpha-latest',
+      commitSha: 'abc1234',
+      builtAt: '2026-12-01T12:00:00Z',
+      files: [
+        {
+          assetName: 'tactical_core_bg.wasm',
+          logicalPath: 'wasm/tactical_core_bg.wasm',
+          bytes: 185000,
+          sha256: 'a'.repeat(64),
+        },
+        {
+          assetName: '../bad.glb',
+          logicalPath: '../bad.glb',
+          bytes: 100,
+          sha256: null,
+        },
+      ],
+    })
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.tag, 'alpha-latest');
+  assert.equal(parsed.files.length, 1);
+  assert.equal(parsed.files[0].assetName, 'tactical_core_bg.wasm');
+  assert.equal(formatBytesLabel(512000), '500 KB');
+  assert.equal(formatBytesLabel(2 * 1024 * 1024), '2.00 MB');
 });

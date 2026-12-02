@@ -10,18 +10,18 @@
 - [x] Almacenamiento nativo en disco Tauri (`src-tauri/src/lib.rs` + `src/game/nativeStorageBridge.ts`) para contenido descargable (texto y binarios `.glb`/`.ogg`) y persistencia de ajustes (`settingsStorage.ts`).
 - [x] Selector de **Calidad Gráfica (Baja / Media / Alta)** y **Límite de FPS (30 / 60)** conectado al renderizador Three.js, sombras y pools de escena.
 - [x] Experiencia **100% offline** con tipografías locales (`@fontsource/*`) e hidratación desde disco nativo sin depender de red al iniciar.
-- [x] Workflow GitHub Actions (`.github/workflows/android-debug-apk.yml`) con caché para compilar APK Debug automáticamente desde `LuisAlejandro544/Poly` (con `tsconfig.json` acotado a `src/` para evitar escaneo de artefactos de Rust).
+- [x] Workflows GitHub Actions manuales (`workflow_dispatch` obligatorio): `android-debug-apk.yml` (APKs 32/64 bits) y `alpha-latest-release.yml` (detección de cambios contra `alpha-latest` previo: compila solo `.wasm`, `alpha-app.js`/`alpha-app.css` vía `VITE_ALPHA_BUNDLE=true` y activos `.glb`/`.ogg`/Lua modificados).
 - [x] Canal **Alpha Tester (GitHub Raw)** en Ajustes para descargar y probar `weapons.lua`, `match_rules.lua` y colisiones desde `main` sin recompilar el APK, con restauración estable en un clic.
+- [x] Canal **Alpha Release (`alpha-latest`)** en Ajustes (`AlphaReleasePanel.tsx` + `alphaReleaseUpdater.ts` + `src/main.tsx` + `MetropolitanoNativeHttp`) para descargar incrementalmente por `sha256` hacia disco nativo la UI React compilada (`.js`/`.css`), `.wasm`, modelos `.glb` y audios `.ogg` con validación de cabeceras y respaldo automático al bundle local.
 
 ## Corto Plazo (Siguiente Iteración)
-- [ ] Compilar y validar en dispositivo físico Android el nuevo Debug APK generado por GitHub Actions (pantalla completa inmersiva, botón Atrás, calidad gráfica, IA A* en Rust WASM y recarga Lua 5.5).
+- [ ] Compilar y validar en dispositivo físico Android el nuevo Debug APK generado manualmente por GitHub Actions y la descarga desde `alpha-latest`.
 - [ ] Postura agachada con botón táctil dedicado y reducción de hitbox/dispersión detrás de barreras New Jersey.
 - [ ] Granadas tácticas (fragmentación y humo/cegadora) con rebote físico en Rust y reacción de bots.
 - [ ] Indicador direccional de daño en el HUD y tabla de puntuaciones en vivo.
 
 ## Mediano Plazo
-- [ ] Conectar la descarga en vivo de paquetes `.glb` y `.ogg` desde GitHub Releases sobre el almacenamiento binario nativo ya implementado en `src-tauri/src/lib.rs`.
-- [ ] Desacoplar el catálogo de armas en TypeScript/HUD para añadir nuevas armas directamente desde `weapons.lua` + `.glb`.
+- [ ] Desacoplar el catálogo de armas en TypeScript/HUD para añadir nuevas armas directamente desde `weapons.lua` + `.glb` descargados vía `alpha-latest`.
 - [ ] Modos de juego adicionales: Capturar Sector y Eliminación por Rondas.
 
 ## Largo Plazo

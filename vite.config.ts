@@ -5,6 +5,8 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const isAlphaBundle = process.env.VITE_ALPHA_BUNDLE === 'true';
+
   return {
     plugins: [
       react(),
@@ -16,7 +18,7 @@ export default defineConfig(() => {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
         closeBundle(error?: Error): void {
-          if (error) {
+          if (error || isAlphaBundle) {
             return;
           }
           const distDir = path.resolve(__dirname, 'dist');
@@ -33,6 +35,24 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: isAlphaBundle
+      ? {
+          outDir: 'build/alpha-web',
+          emptyOutDir: true,
+          assetsInlineLimit: 1024 * 1024,
+          cssCodeSplit: false,
+          rollupOptions: {
+            output: {
+              inlineDynamicImports: true,
+              entryFileNames: 'alpha-app.js',
+              assetFileNames: (assetInfo) =>
+                assetInfo.name && assetInfo.name.endsWith('.css')
+                  ? 'alpha-app.css'
+                  : 'assets/[name]-[hash][extname]',
+            },
+          },
+        }
+      : undefined,
     server: {
       host: '0.0.0.0',
       port: 3000,

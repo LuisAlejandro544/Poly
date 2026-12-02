@@ -4,13 +4,14 @@ Documento de referencia rápida para asistentes de IA y desarrolladores que trab
 
 ## Arquitectura y Flujo de Datos
 
-1. **Inicialización (`FpsEngine.initializeCoreAssets`)**:
-   - Carga el módulo Rust WASM (`src/wasm/pkg/tactical_core.js`).
-   - Hidrata desde disco nativo (`hydrateAlphaRawFromNativeDisk` en `src/game/alphaRawUpdater.ts`) los archivos Alpha guardados en `app_data_dir/dlc/alpha/` cuando existen.
+1. **Arranque Dinámico (`src/main.tsx`) e Inicialización (`FpsEngine.initializeCoreAssets`)**:
+   - En el arranque de la app, `src/main.tsx` hidrata `alphaReleaseUpdater` (`app_data_dir/dlc/alpha-release/`) y, si existen `web/alpha-app.js` + `web/alpha-app.css` validados, inyecta `<style data-alpha-release-css="true">` y ejecuta el módulo ES autocontenido vía `Blob` URL; si ocurre cualquier fallo, registra `markAlphaReleaseFallbackError(...)` y monta automáticamente `./App.tsx` del APK.
+   - Al entrar al motor 3D, `FpsEngine.initializeCoreAssets` hidrata `alphaRawUpdater` (`app_data_dir/dlc/alpha/`) y `alphaReleaseUpdater`.
+   - Carga el módulo Rust WASM (`src/wasm/pkg/tactical_core.js`), usando `alpha-release/wasm/tactical_core_bg.wasm` si el usuario activó Alpha Release (con respaldo automático al `.wasm` empaquetado si falla).
    - Inicializa Lua 5.5 (`wasmoon@2.0.0-next.0`) cargando `/scripts/weapons.lua` y `/scripts/match_rules.lua` (o las copias en caché de Alpha Tester Raw con respaldo automático a la versión empaquetada si el script experimental falla).
    - Cada evaluación de scripts (`evaluateScripts` en `src/lua/luaRuntime.ts`) instancia un `LuaEngine` limpio y cierra el anterior tras validar, evitando errores de Lua 5.5 como `global 'WEAPONS' already defined` al recargar parches en vivo.
-   - Precarga y decodifica las muestras `.ogg` reales en `src/audio/soundEngine.ts`.
-   - Carga los `.glb` de `public/models/` vía `GLTFLoader`, prepara `RoomEnvironment` PBR y aplica el perfil de calidad gráfica (`low`/`medium`/`high`) y límite de FPS (`30`/`60`).
+   - Precarga y decodifica las muestras `.ogg` reales en `src/audio/soundEngine.ts` (priorizando overrides descargados de `alpha-latest` cuando existen).
+   - Carga los `.glb` de `public/models/` vía `GLTFLoader` (o `loader.parse()` sobre binarios `.glb` de `alpha-latest`), prepara `RoomEnvironment` PBR y aplica el perfil de calidad gráfica (`low`/`medium`/`high`) y límite de FPS (`30`/`60`).
 
 2. **Sistema de Coordenadas y Colisiones**:
    - Three.js usa `Y` arriba y `-Z` como frente (`yaw = 0` mira hacia `-Z`).
@@ -22,10 +23,12 @@ Documento de referencia rápida para asistentes de IA y desarrolladores que trab
    - **Render Three.js (`src/game/fpsEngine.ts`)**: consume `get_bot_data()` (8 floats por bot), `get_events()` (8 floats por evento) y `get_casing_data()` sin asignaciones por frame, respetando `graphicsQuality` (escala de pixelRatio, sombras 512/1024/off, polvo y pools) y `fpsLimit` (`30` o `60`).
    - **HUD React**: orientado a móvil horizontal (`PlayingHUD.tsx` + `TouchControls.tsx`), recibe snapshots a ~15 Hz (`emitHudSnapshot`).
 
-4. **Almacenamiento Nativo APK, Canal Alpha Tester, Ciclo de Vida Android y Tauri v2**:
-   - `src-tauri/src/lib.rs` expone comandos Rust (`save_dlc_text`, `load_dlc_text`, `save_dlc_bytes`, `load_dlc_bytes`, `delete_dlc_dir`, `get_storage_stats`) bajo `app_data_dir/dlc/` consumidos por `src/game/nativeStorageBridge.ts` para persistir ajustes (`settingsStorage.ts`), scripts Alpha y futuros paquetes `.glb`/`.ogg` 100% offline.
-   - `src/game/alphaRawUpdater.ts` descarga `public/scripts/weapons.lua`, `public/scripts/match_rules.lua` y `src/game/metropolitanoColliders.json` desde `https://raw.githubusercontent.com/LuisAlejandro544/Poly/main/` solo cuando el usuario acepta explícitamente los términos Alpha en `SettingsScreen.tsx`.
-   - `scripts/configure-android-manifest.mjs` parchea `AndroidManifest.xml`, `MainActivity.kt` (modo inmersivo, `OnBackPressedCallback` conectado a `window.__METROPOLITANO_HANDLE_BACK__`, eventos `metropolitano-lifecycle` en `onPause`/`onResume`, WebView oscuro `#0B0E12`), `themes.xml` y el fondo oscuro de Adaptive Icon.
+4. **Almacenamiento Nativo APK, Canales Alpha (Raw y Release `alpha-latest`), Ciclo de Vida Android y Tauri v2**:
+   - `src-tauri/src/lib.rs` expone comandos Rust (`save_dlc_text`, `load_dlc_text`, `save_dlc_bytes`, `load_dlc_bytes`, `delete_dlc_dir`, `get_storage_stats`) bajo `app_data_dir/dlc/` consumidos por `src/game/nativeStorageBridge.ts` (con respaldo `localStorage` + IndexedDB en web).
+   - `src/game/alphaRawUpdater.ts` descarga `weapons.lua`, `match_rules.lua` y `metropolitanoColliders.json` desde `https://raw.githubusercontent.com/LuisAlejandro544/Poly/main/` previa aceptación explícita en `SettingsScreen.tsx`.
+   - `src/game/alphaReleaseUpdater.ts` + `src/components/AlphaReleasePanel.tsx` descargan de forma **incremental (comparando `sha256` por archivo)** desde el Pre-release `alpha-latest` la app React/UI compilada (`alpha-app.js` + `alpha-app.css`), `tactical_core_bg.wasm`, `.glb` y `.ogg`, usando `MetropolitanoNativeHttp` en `MainActivity.kt` para evitar bloqueos CORS en Android WebView.
+   - `.github/workflows/android-debug-apk.yml` y `.github/workflows/alpha-latest-release.yml` se activan **exclusivamente de forma manual (`workflow_dispatch`)**; además `alpha-latest-release.yml` detecta cambios contra el tag `alpha-latest` anterior y solo recompila/sube WASM (`rust-engine/`), React (`VITE_ALPHA_BUNDLE=true`) o los activos `.glb`/`.ogg` modificados, fusionando `alpha-manifest.json`.
+   - `scripts/configure-android-manifest.mjs` parchea `AndroidManifest.xml`, `MainActivity.kt` (modo inmersivo, `MetropolitanoNativeHttp`, `OnBackPressedCallback` conectado a `window.__METROPOLITANO_HANDLE_BACK__`, eventos `metropolitano-lifecycle` en `onPause`/`onResume`, WebView oscuro `#0B0E12`), `themes.xml` y el fondo oscuro de Adaptive Icon.
    - `src/main.tsx` importa `@fontsource/*` localmente (sin llamadas externas a Google Fonts) para una experiencia offline completa.
 
 5. **Restricciones Importantes**:

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { loadActiveAlphaReleaseBinary } from './alphaReleaseUpdater';
 
 export interface BlenderAssetBundle {
   metropolitano: GLTF;
@@ -16,34 +17,63 @@ export interface BlenderAssetBundle {
   soldierBot: GLTF;
 }
 
+function finalizeLoadedGltf(gltf: GLTF): GLTF {
+  gltf.scene.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const mesh = child as THREE.Mesh;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    }
+  });
+  return gltf;
+}
+
 function loadGltfWithProgress(
   loader: GLTFLoader,
   url: string,
+  logicalPath: string,
   onStepProgress: (ratio: number) => void
 ): Promise<GLTF> {
   return new Promise((resolve, reject) => {
-    loader.load(
-      url,
-      (gltf) => {
-        gltf.scene.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const mesh = child as THREE.Mesh;
-            mesh.castShadow = true;
-            mesh.receiveShadow = true;
+    const loadFromBundled = () => {
+      loader.load(
+        url,
+        (gltf) => {
+          onStepProgress(1);
+          resolve(finalizeLoadedGltf(gltf));
+        },
+        (evt) => {
+          if (evt.total > 0) {
+            onStepProgress(Math.min(0.95, evt.loaded / evt.total));
           }
-        });
-        onStepProgress(1);
-        resolve(gltf);
-      },
-      (evt) => {
-        if (evt.total > 0) {
-          onStepProgress(Math.min(0.95, evt.loaded / evt.total));
+        },
+        (err) => {
+          reject(new Error(`Error cargando modelo Blender ${url}: ${String(err)}`));
         }
-      },
-      (err) => {
-        reject(new Error(`Error cargando modelo Blender ${url}: ${String(err)}`));
-      }
-    );
+      );
+    };
+
+    void loadActiveAlphaReleaseBinary(logicalPath)
+      .then((overrideBytes) => {
+        if (!overrideBytes) {
+          loadFromBundled();
+          return;
+        }
+        loader.parse(
+          overrideBytes.slice().buffer,
+          '',
+          (gltf) => {
+            onStepProgress(1);
+            resolve(finalizeLoadedGltf(gltf));
+          },
+          () => {
+            loadFromBundled();
+          }
+        );
+      })
+      .catch(() => {
+        loadFromBundled();
+      });
   });
 }
 
@@ -51,12 +81,42 @@ export async function loadAllBlenderAssets(
   onProgress: (fraction: number, currentAssetLabel: string) => void
 ): Promise<BlenderAssetBundle> {
   const loader = new GLTFLoader();
-  const entries: Array<{ key: keyof BlenderAssetBundle; url: string; label: string }> = [
-    { key: 'metropolitano', url: '/models/metropolitano.glb', label: 'Mapa 3D Metropolitano (Blender)' },
-    { key: 'ak47', url: '/models/rifle_762.glb', label: 'Modelo AK-47 y animaciones' },
-    { key: 'glock18', url: '/models/pistol_9mm.glb', label: 'Modelo Glock 18 y animaciones' },
-    { key: 'shellCasing', url: '/models/shell_casing.glb', label: 'Casquillo balístico 3D' },
-    { key: 'soldierBot', url: '/models/soldier_bot.glb', label: 'Personaje táctico y animaciones' },
+  const entries: Array<{
+    key: keyof BlenderAssetBundle;
+    url: string;
+    logicalPath: string;
+    label: string;
+  }> = [
+    {
+      key: 'metropolitano',
+      url: '/models/metropolitano.glb',
+      logicalPath: 'models/metropolitano.glb',
+      label: 'Mapa 3D Metropolitano (Blender)',
+    },
+    {
+      key: 'ak47',
+      url: '/models/rifle_762.glb',
+      logicalPath: 'models/rifle_762.glb',
+      label: 'Modelo AK-47 y animaciones',
+    },
+    {
+      key: 'glock18',
+      url: '/models/pistol_9mm.glb',
+      logicalPath: 'models/pistol_9mm.glb',
+      label: 'Modelo Glock 18 y animaciones',
+    },
+    {
+      key: 'shellCasing',
+      url: '/models/shell_casing.glb',
+      logicalPath: 'models/shell_casing.glb',
+      label: 'Casquillo balístico 3D',
+    },
+    {
+      key: 'soldierBot',
+      url: '/models/soldier_bot.glb',
+      logicalPath: 'models/soldier_bot.glb',
+      label: 'Personaje táctico y animaciones',
+    },
   ];
 
   const weights = new Array(entries.length).fill(0);
@@ -67,7 +127,7 @@ export async function loadAllBlenderAssets(
 
   const results = await Promise.all(
     entries.map((entry, idx) =>
-      loadGltfWithProgress(loader, entry.url, (ratio) => {
+      loadGltfWithProgress(loader, entry.url, entry.logicalPath, (ratio) => {
         weights[idx] = ratio;
         emitProgress(entry.label);
       })

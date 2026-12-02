@@ -377,6 +377,8 @@ export default function App() {
           rulesLua={luaRuntime?.rulesSource ?? ''}
           luaSourceMode={luaRuntime?.sourceMode ?? 'bundled'}
           alphaWarning={luaRuntime?.alphaWarning ?? null}
+          alphaReleaseWarning={engineRef.current?.getAlphaReleaseWarning() ?? null}
+          usingAlphaReleaseWasm={engineRef.current?.isUsingAlphaReleaseWasm() ?? false}
           onUpdateSettings={handleUpdateSettings}
           onApplyLua={async (wCode, rCode) => {
             try {

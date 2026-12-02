@@ -1,0 +1,339 @@
+name: Build Alpha Latest Release (Incremental WASM + React JS + GLB + OGG)
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_rebuild_all:
+        description: 'Forzar recompilación y subida completa (ignorar detección incremental)'
+        required: false
+        default: false
+        type: boolean
+      release_notes:
+        description: 'Notas opcionales para el Pre-release alpha-latest'
+        required: false
+        default: 'Compilación incremental manual para Alpha Testers (WASM, React JS/CSS, .glb y .ogg).'
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  detect-changes:
+    name: Detectar archivos nuevos o modificados desde alpha-latest
+    runs-on: ubuntu-latest
+    outputs:
+      need_wasm: ${{ steps.diff.outputs.need_wasm }}
+      need_web: ${{ steps.diff.outputs.need_web }}
+      need_assets: ${{ steps.diff.outputs.need_assets }}
+      has_changes: ${{ steps.diff.outputs.has_changes }}
+      changed_models: ${{ steps.diff.outputs.changed_models }}
+      changed_audio: ${{ steps.diff.outputs.changed_audio }}
+      changed_scripts: ${{ steps.diff.outputs.changed_scripts }}
+      full_sync: ${{ steps.diff.outputs.full_sync }}
+    steps:
+      - name: Descargar repositorio con historial de tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calcular qué componentes cambiaron respecto a alpha-latest
+        id: diff
+        run: |
+          FORCE="${{ inputs.force_rebuild_all }}"
+          HAS_TAG=false
+          if git rev-parse -q --verify refs/tags/alpha-latest >/dev/null; then
+            HAS_TAG=true
+          fi
+
+          if [ "$FORCE" = "true" ] || [ "$HAS_TAG" = "false" ]; then
+            echo "full_sync=true" >> "$GITHUB_OUTPUT"
+            echo "need_wasm=true" >> "$GITHUB_OUTPUT"
+            echo "need_web=true" >> "$GITHUB_OUTPUT"
+            echo "need_assets=true" >> "$GITHUB_OUTPUT"
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "changed_models=ALL" >> "$GITHUB_OUTPUT"
+            echo "changed_audio=ALL" >> "$GITHUB_OUTPUT"
+            echo "changed_scripts=ALL" >> "$GITHUB_OUTPUT"
+            echo "Modo completo activado (primer alpha-latest o forzado)."
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only refs/tags/alpha-latest HEAD || true)
+          echo "=== Archivos cambiados desde alpha-latest ==="
+          echo "$CHANGED"
+
+          NEED_WASM=false
+          NEED_WEB=false
+          MODELS=""
+          AUDIO=""
+          SCRIPTS=""
+
+          if echo "$CHANGED" | grep -qE '^rust-engine/'; then
+            NEED_WASM=true
+            NEED_WEB=true
+          fi
+
+          if echo "$CHANGED" | grep -qE '^(src/|index\.html|package\.json|package-lock\.json|vite\.config\.ts|tsconfig\.json)'; then
+            NEED_WEB=true
+          fi
+
+          MODELS=$(echo "$CHANGED" | grep -E '^public/models/.*\.glb$' | tr '\n' ' ' | xargs || true)
+          AUDIO=$(echo "$CHANGED" | grep -E '^public/audio/.*\.ogg$' | tr '\n' ' ' | xargs || true)
+          SCRIPTS=$(echo "$CHANGED" | grep -E '^(public/scripts/.*\.lua|src/game/metropolitanoColliders\.json)$' | tr '\n' ' ' | xargs || true)
+
+          NEED_ASSETS=false
+          if [ -n "$MODELS" ] || [ -n "$AUDIO" ] || [ -n "$SCRIPTS" ]; then
+            NEED_ASSETS=true
+          fi
+
+          HAS_CHANGES=false
+          if [ "$NEED_WASM" = "true" ] || [ "$NEED_WEB" = "true" ] || [ "$NEED_ASSETS" = "true" ]; then
+            HAS_CHANGES=true
+          fi
+
+          echo "full_sync=false" >> "$GITHUB_OUTPUT"
+          echo "need_wasm=$NEED_WASM" >> "$GITHUB_OUTPUT"
+          echo "need_web=$NEED_WEB" >> "$GITHUB_OUTPUT"
+          echo "need_assets=$NEED_ASSETS" >> "$GITHUB_OUTPUT"
+          echo "has_changes=$HAS_CHANGES" >> "$GITHUB_OUTPUT"
+          echo "changed_models=$MODELS" >> "$GITHUB_OUTPUT"
+          echo "changed_audio=$AUDIO" >> "$GITHUB_OUTPUT"
+          echo "changed_scripts=$SCRIPTS" >> "$GITHUB_OUTPUT"
+
+          echo "Resumen -> WASM: $NEED_WASM | Web/React: $NEED_WEB | Assets: $NEED_ASSETS"
+
+  build-and-publish-alpha:
+    name: Compilar solo novedades y actualizar alpha-latest
+    needs: detect-changes
+    if: needs.detect-changes.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código del repositorio (LuisAlejandro544/Poly)
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Caché de npm (~/.npm)
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package.json', 'package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - name: Instalar dependencias Node
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Configurar Rust stable (1.100+) solo si cambió rust-engine
+        if: needs.detect-changes.outputs.need_wasm == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Caché de Rust (rust-engine)
+        if: needs.detect-changes.outputs.need_wasm == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            rust-engine/target/
+          key: ${{ runner.os }}-rust-wasm-${{ hashFiles('rust-engine/Cargo.toml', '**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-rust-wasm-
+
+      - name: Instalar wasm-pack (precompilado) solo si cambió rust-engine
+        if: needs.detect-changes.outputs.need_wasm == 'true'
+        uses: taiki-e/install-action@wasm-pack
+
+      - name: Compilar núcleo físico Rust WebAssembly (rust-engine -> src/wasm/pkg)
+        if: needs.detect-changes.outputs.need_wasm == 'true'
+        working-directory: rust-engine
+        run: wasm-pack build --target web --out-dir ../src/wasm/pkg
+
+      - name: Sincronizar bindings WASM previos desde alpha-latest si no se recompiló Rust
+        if: needs.detect-changes.outputs.need_wasm != 'true' && needs.detect-changes.outputs.need_web == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view alpha-latest >/dev/null 2>&1; then
+            gh release download alpha-latest -p "tactical_core*" -D src/wasm/pkg --clobber || true
+          fi
+
+      - name: Verificar TypeScript y scripts Lua 5.5 (wasmoon)
+        run: |
+          npm run lint
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            import Lua from 'wasmoon';
+            const mod = await Lua.load();
+            const state = mod.createState();
+            await state.doString(fs.readFileSync('public/scripts/weapons.lua', 'utf8'));
+            await state.doString(fs.readFileSync('public/scripts/match_rules.lua', 'utf8'));
+            console.log('Lua runtime:', state.global.get('_VERSION'), 'AK-47 DPS:', state.global.get('get_weapon_dps')('ak47'));
+            state.global.close();
+          "
+
+      - name: Compilar bundle React / JSX / JS / CSS (alpha-app.js + alpha-app.css) solo si hubo cambios Web
+        if: needs.detect-changes.outputs.need_web == 'true'
+        env:
+          VITE_ALPHA_BUNDLE: 'true'
+        run: npm run build
+
+      - name: Preparar archivos nuevos y fusionar alpha-manifest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL_SYNC: ${{ needs.detect-changes.outputs.full_sync }}
+          NEED_WASM: ${{ needs.detect-changes.outputs.need_wasm }}
+          NEED_WEB: ${{ needs.detect-changes.outputs.need_web }}
+          CHANGED_MODELS: ${{ needs.detect-changes.outputs.changed_models }}
+          CHANGED_AUDIO: ${{ needs.detect-changes.outputs.changed_audio }}
+          CHANGED_SCRIPTS: ${{ needs.detect-changes.outputs.changed_scripts }}
+        run: |
+          rm -rf build/alpha-latest
+          mkdir -p build/alpha-latest
+
+          # Descargar manifiesto previo si existe para preservar entradas no modificadas
+          if [ "$FULL_SYNC" != "true" ] && gh release view alpha-latest >/dev/null 2>&1; then
+            gh release download alpha-latest -p "alpha-manifest.json" -D build/ --clobber || true
+          fi
+
+          if [ "$NEED_WASM" = "true" ]; then
+            cp src/wasm/pkg/tactical_core_bg.wasm build/alpha-latest/
+            cp src/wasm/pkg/tactical_core.js build/alpha-latest/
+            cp src/wasm/pkg/tactical_core.d.ts build/alpha-latest/
+          fi
+
+          if [ "$NEED_WEB" = "true" ]; then
+            cp build/alpha-web/alpha-app.js build/alpha-latest/
+            if [ -f build/alpha-web/alpha-app.css ]; then
+              cp build/alpha-web/alpha-app.css build/alpha-latest/
+            fi
+          fi
+
+          if [ "$FULL_SYNC" = "true" ] || [ "$CHANGED_MODELS" = "ALL" ]; then
+            cp public/models/*.glb build/alpha-latest/
+          elif [ -n "$CHANGED_MODELS" ]; then
+            for f in $CHANGED_MODELS; do
+              [ -f "$f" ] && cp "$f" build/alpha-latest/
+            done
+          fi
+
+          if [ "$FULL_SYNC" = "true" ] || [ "$CHANGED_AUDIO" = "ALL" ]; then
+            cp public/audio/*.ogg build/alpha-latest/
+          elif [ -n "$CHANGED_AUDIO" ]; then
+            for f in $CHANGED_AUDIO; do
+              [ -f "$f" ] && cp "$f" build/alpha-latest/
+            done
+          fi
+
+          if [ "$FULL_SYNC" = "true" ] || [ "$CHANGED_SCRIPTS" = "ALL" ]; then
+            cp public/scripts/*.lua build/alpha-latest/
+            cp src/game/metropolitanoColliders.json build/alpha-latest/
+          elif [ -n "$CHANGED_SCRIPTS" ]; then
+            for f in $CHANGED_SCRIPTS; do
+              [ -f "$f" ] && cp "$f" build/alpha-latest/
+            done
+          fi
+
+          node --input-type=module -e "
+            import fs from 'node:fs';
+            import path from 'node:path';
+            import crypto from 'node:crypto';
+
+            const outDir = 'build/alpha-latest';
+            const prevPath = 'build/alpha-manifest.json';
+            const byLogical = new Map();
+
+            if (process.env.FULL_SYNC !== 'true' && fs.existsSync(prevPath)) {
+              try {
+                const prev = JSON.parse(fs.readFileSync(prevPath, 'utf8'));
+                for (const item of prev.files ?? []) {
+                  if (item?.logicalPath && item?.assetName) {
+                    byLogical.set(item.logicalPath, item);
+                  }
+                }
+              } catch {}
+            }
+
+            const mapLogicalPath = (name) => {
+              if (name.endsWith('.wasm')) return 'wasm/' + name;
+              if (name === 'alpha-app.js' || name === 'alpha-app.css') return 'web/' + name;
+              if (name.endsWith('.glb')) return 'models/' + name;
+              if (name.endsWith('.ogg')) return 'audio/' + name;
+              return null;
+            };
+
+            for (const name of fs.readdirSync(outDir).sort()) {
+              const logicalPath = mapLogicalPath(name);
+              if (!logicalPath) continue;
+              const full = path.join(outDir, name);
+              const buf = fs.readFileSync(full);
+              const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+              byLogical.set(logicalPath, {
+                assetName: name,
+                logicalPath,
+                bytes: buf.length,
+                sha256,
+              });
+            }
+
+            const files = Array.from(byLogical.values()).sort((a, b) =>
+              a.logicalPath.localeCompare(b.logicalPath)
+            );
+
+            const manifest = {
+              tag: 'alpha-latest',
+              commitSha: process.env.GITHUB_SHA ? process.env.GITHUB_SHA.slice(0, 7) : null,
+              builtAt: new Date().toISOString(),
+              files,
+            };
+
+            fs.writeFileSync(
+              path.join(outDir, 'alpha-manifest.json'),
+              JSON.stringify(manifest, null, 2),
+              'utf8'
+            );
+            console.log('alpha-manifest.json actualizado con', files.length, 'entradas.');
+          "
+          ls -lh build/alpha-latest/
+
+      - name: Publicar archivos nuevos/modificados en Pre-release alpha-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f alpha-latest "$GITHUB_SHA"
+          git push -f origin alpha-latest
+
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BODY="${RELEASE_NOTES}"$'\n\n'"Commit: ${SHORT_SHA}"$'\n'"Contenido incremental: solo se compilan/suben archivos nuevos o modificados (WASM, React JS/CSS, .glb, .ogg, Lua)."
+
+          if gh release view alpha-latest >/dev/null 2>&1; then
+            gh release upload alpha-latest build/alpha-latest/* --clobber
+            gh release edit alpha-latest \
+              --title "Alpha Latest · Incremental (${SHORT_SHA})" \
+              --notes "$BODY" \
+              --prerelease
+          else
+            gh release create alpha-latest build/alpha-latest/* \
+              --title "Alpha Latest · Incremental (${SHORT_SHA})" \
+              --notes "$BODY" \
+              --prerelease
+          fi
