@@ -223,10 +223,10 @@ class TacticalSoundEngine {
 
     const isRifle = profile === 'rifle_762';
     const key: SoundEffectKey = isRifle ? 'ak47_shot' : 'pistol_9mm_shot';
-    const rateJitter = (isRifle ? 0.96 : 1.06) + Math.random() * 0.08;
+    const rateJitter = (isRifle ? 0.96 : 0.98) + Math.random() * 0.08;
 
     this.playBuffer(key, {
-      gain: (isRifle ? 0.92 : 0.78) * attenuation,
+      gain: (isRifle ? 0.92 : 1.05) * attenuation,
       playbackRate: rateJitter,
       pan: distance <= 1 ? 0 : pan,
     });
@@ -234,9 +234,9 @@ class TacticalSoundEngine {
     // Tintineo metálico real de casquillo cayendo al suelo para disparos del jugador
     if (distance <= 1) {
       this.playBuffer('casing_clink', {
-        gain: 0.14,
-        playbackRate: 1.45 + Math.random() * 0.35,
-        delaySec: 0.28 + Math.random() * 0.08,
+        gain: isRifle ? 0.14 : 0.12,
+        playbackRate: (isRifle ? 1.45 : 1.65) + Math.random() * 0.35,
+        delaySec: 0.26 + Math.random() * 0.08,
         pan: 0.38,
         maxDurationSec: 0.24,
       });
@@ -250,17 +250,23 @@ class TacticalSoundEngine {
     if (weaponId === 'ak47') {
       this.playBuffer('ak47_reload', { gain: 0.72, playbackRate: 0.98 });
     } else {
-      this.playBuffer('pistol_reload', { gain: 0.68, playbackRate: 1.08 });
+      this.playBuffer('pistol_reload', { gain: 0.88, playbackRate: 1.02 });
+      this.playBuffer('ak47_click', {
+        gain: 0.42,
+        playbackRate: 1.45,
+        delaySec: 0.85,
+        maxDurationSec: 0.22,
+      });
     }
   }
 
   /**
    * Clic mecánico real de gatillo en seco o cambio de arma.
    */
-  public playWeaponSwitch() {
+  public playWeaponSwitch(weaponId: 'ak47' | 'glock18' = 'ak47') {
     this.playBuffer('ak47_click', {
-      gain: 0.38,
-      playbackRate: 1.15,
+      gain: weaponId === 'glock18' ? 0.42 : 0.38,
+      playbackRate: weaponId === 'glock18' ? 1.52 : 1.12,
       maxDurationSec: 0.25,
     });
   }

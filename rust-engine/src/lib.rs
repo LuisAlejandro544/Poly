@@ -52,6 +52,10 @@ pub struct TacticalWorld {
     hostile_score: u32,
     target_score: u32,
     bot_accuracy: f32,
+    ai_reaction_sec: f32,
+    ai_turn_speed_rad: f32,
+    ai_damage_scale: f32,
+    ai_cover_hp_threshold: f32,
     respawn_delay: f32,
     match_time: f32,
     match_over: bool,
@@ -90,6 +94,10 @@ impl TacticalWorld {
             hostile_score: 0,
             target_score: target_score.max(1),
             bot_accuracy: bot_accuracy.clamp(0.1, 0.95),
+            ai_reaction_sec: 0.30,
+            ai_turn_speed_rad: 7.4,
+            ai_damage_scale: 0.96,
+            ai_cover_hp_threshold: 44.0,
             respawn_delay: respawn_delay.max(1.0),
             match_time: 0.0,
             match_over: false,
@@ -172,6 +180,17 @@ impl TacticalWorld {
         }
 
         flush_bot_render_buffer(&self.bots, &mut self.bot_render_buf);
+    }
+
+    pub fn set_ai_profile(&mut self, reaction_sec: f32, turn_speed_rad: f32, damage_scale: f32, cover_hp: f32) {
+        self.ai_reaction_sec = reaction_sec.clamp(0.08, 0.85);
+        self.ai_turn_speed_rad = turn_speed_rad.clamp(2.5, 16.0);
+        self.ai_damage_scale = damage_scale.clamp(0.4, 2.0);
+        self.ai_cover_hp_threshold = cover_hp.clamp(15.0, 75.0);
+    }
+
+    pub fn sync_player_elevation(&mut self, y: f32) {
+        self.player_y = y.max(0.0);
     }
 
     pub fn set_player_look(&mut self, yaw: f32, pitch: f32) {
@@ -379,6 +398,10 @@ impl TacticalWorld {
             hostile_score: &mut self.hostile_score,
             target_score: self.target_score,
             bot_accuracy: self.bot_accuracy,
+            ai_reaction_sec: self.ai_reaction_sec,
+            ai_turn_speed_rad: self.ai_turn_speed_rad,
+            ai_damage_scale: self.ai_damage_scale,
+            ai_cover_hp_threshold: self.ai_cover_hp_threshold,
             respawn_delay: self.respawn_delay,
             match_over: &mut self.match_over,
             winner_team: &mut self.winner_team,

@@ -2,6 +2,9 @@
 Ensamblador modular del mapa urbano destruido "Metropolitano": combina materiales PBR,
 suelo, aceras, 4 edificios con acceso interior, pabellón central del Metro, perímetro,
 coberturas tácticas y horizonte lejano, exportando GLB y metropolitanoColliders.json.
+Sincronizado en tiempo real con `src/game/engine/mapDestructionAndClimb.ts` (rampa de
+paso elevado hacia el techo del Metro, pasarelas metálicas a 2.65m, rampas de 2ª planta,
+cajas escalonadas, cráteres de impacto y postes quebrados).
 """
 
 import math

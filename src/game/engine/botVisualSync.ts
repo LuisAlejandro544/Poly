@@ -140,18 +140,21 @@ export class BotVisualManager {
     botData: Float32Array,
     dt: number,
     assets: BlenderAssetBundle,
-    shadowsEnabled: boolean
+    shadowsEnabled: boolean,
+    turnSpeedRad = 7.4
   ): void {
+    const maxStep = Math.max(2.0, turnSpeedRad) * dt;
     for (let i = 0; i + 7 < botData.length; i += 8) {
       const id = Math.round(botData[i]);
       const team = (Math.round(botData[i + 1]) === 1 ? 1 : 0) as 0 | 1;
       const x = botData[i + 2];
       const y = botData[i + 3];
       const z = botData[i + 4];
-      const yaw = botData[i + 5];
+      const targetYaw = botData[i + 5];
       const state = Math.round(botData[i + 6]);
       const hpOrDead = botData[i + 7];
 
+      const isNew = !this.botRigs.has(id);
       const rig = this.ensureBotRig(id, team, assets, shadowsEnabled);
 
       if (hpOrDead < -1.5) {
@@ -159,9 +162,24 @@ export class BotVisualManager {
         continue;
       }
 
-      if (!rig.group.visible) rig.group.visible = true;
+      if (!rig.group.visible) {
+        rig.group.visible = true;
+        rig.group.rotation.y = targetYaw;
+      }
       rig.group.position.set(x, y, z);
-      rig.group.rotation.y = yaw;
+
+      if (isNew) {
+        rig.group.rotation.y = targetYaw;
+      } else {
+        let diff = targetYaw - rig.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) <= maxStep) {
+          rig.group.rotation.y = targetYaw;
+        } else {
+          rig.group.rotation.y += Math.sign(diff) * maxStep;
+        }
+      }
 
       const desiredClip =
         state === 3 ? 'Death' : state === 2 ? 'Shoot' : state === 1 ? 'Run' : 'Idle';

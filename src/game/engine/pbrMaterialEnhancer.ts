@@ -56,6 +56,10 @@ function buildCanvasTexture(
   return tex;
 }
 
+export function getSharedPbrTextures(maxAnisotropy: number): SharedTextures {
+  return getSharedTextures(maxAnisotropy);
+}
+
 function getSharedTextures(maxAnisotropy: number): SharedTextures {
   if (cachedTextures) return cachedTextures;
   const aniso = Math.max(1, Math.min(4, maxAnisotropy));

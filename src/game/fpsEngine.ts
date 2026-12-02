@@ -19,6 +19,8 @@ import {
   canStartReload,
   computeWeaponSpread,
   consumeAmmo,
+  createFullAmmoState,
+  getBotDifficultyProfile,
   getEffectiveFrameIntervalMs,
   shouldRunRenderLoop,
 } from './rules';
@@ -31,6 +33,7 @@ import type {
   MinimapBlip,
   ScreenState,
   VirtualInputState,
+  WalkableSurface,
   WeaponAmmoState,
 } from './types';
 import { soundEngine } from '../audio/soundEngine';
@@ -53,6 +56,11 @@ import {
 } from './engine/rendererSetup';
 import type { SkyAtmosphereHandle } from './engine/skyAtmosphere';
 import { enhanceMapPbrVisuals } from './engine/pbrMaterialEnhancer';
+import { buildMapDestructionAndClimb } from './engine/mapDestructionAndClimb';
+import {
+  computeCompensatedElevatedShotPitch,
+  resolveVerticalClimbStep,
+} from './engine/surfacePhysics';
 import { VfxPoolManager } from './engine/vfxPool';
 import {
   buildArmoryShowcaseRigs,
@@ -94,6 +102,8 @@ export class FpsEngine {
 
   // Escena del mapa y armas en primera persona / Armería
   private mapRoot: THREE.Object3D | null = null;
+  private activeColliders: ColliderBox[] = [];
+  private walkableSurfaces: WalkableSurface[] = [];
   private weaponAnchor = new THREE.Group();
   private weaponRigs: Partial<Record<WeaponId, WeaponInstanceRig>> = {};
   private activeWeaponId: WeaponId = 'ak47';
@@ -118,7 +128,10 @@ export class FpsEngine {
   private lastTimeMs = 0;
   private flyoverTime = 0;
 
-  // Estado de combate del jugador
+  // Estado de combate y movimiento vertical del jugador
+  private playerY = 0;
+  private playerVy = 0;
+  private playerGrounded = true;
   private yaw = 0;
   private pitch = 0;
   private recoilPitch = 0;
@@ -315,6 +328,8 @@ export class FpsEngine {
 
     this.mapRoot = this.assets.metropolitano.scene;
     enhanceMapPbrVisuals(this.mapRoot, maxAnisotropy);
+    const destruction = buildMapDestructionAndClimb(this.mapRoot, maxAnisotropy);
+    this.walkableSurfaces = destruction.walkableSurfaces;
     this.mapRoot.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
@@ -336,6 +351,7 @@ export class FpsEngine {
       rules.respawnDelay
     );
     const activeColliders = this.resolveInitialColliders();
+    this.activeColliders = activeColliders;
     this.applyCollidersToEngine(activeColliders);
   }
 
@@ -355,6 +371,7 @@ export class FpsEngine {
   }
 
   private applyCollidersToEngine(colliders: ColliderBox[]): void {
+    this.activeColliders = colliders;
     if (this.world) {
       this.world.clear_colliders();
       for (const c of colliders) {
@@ -381,12 +398,27 @@ export class FpsEngine {
   public startNewMatch(): void {
     if (!this.world || !this.luaRuntime) return;
     const rules = this.luaRuntime.matchRules;
-    const allies = Math.max(1, Math.min(6, this.settings.botsPerTeam));
-    const hostiles = Math.max(1, Math.min(6, this.settings.botsPerTeam + 1));
+    const allies = Math.max(0, Math.min(6, this.settings.alliesCount));
+    const hostiles = Math.max(1, Math.min(8, this.settings.hostilesCount));
+    const diffProfile = getBotDifficultyProfile(this.settings.botDifficulty, rules.botAccuracy);
 
     this.botVisuals.clearAll();
-    this.world.reset_match(allies, hostiles, this.settings.targetScore, rules.botAccuracy);
+    this.world.reset_match(allies, hostiles, this.settings.targetScore, diffProfile.accuracy);
+    const wasmAny = this.world as unknown as {
+      set_ai_profile?: (reaction: number, turn: number, dmgScale: number, coverHp: number) => void;
+    };
+    if (typeof wasmAny.set_ai_profile === 'function') {
+      wasmAny.set_ai_profile(
+        diffProfile.reactionSec,
+        diffProfile.turnSpeedRad,
+        diffProfile.damageScale,
+        diffProfile.coverHpThreshold
+      );
+    }
 
+    this.playerY = 0;
+    this.playerVy = 0;
+    this.playerGrounded = true;
     this.yaw = 0;
     this.pitch = 0;
     this.recoilPitch = 0;
@@ -395,16 +427,12 @@ export class FpsEngine {
     this.fireCooldown = 0;
     this.reloading = false;
     this.reloadTimer = 0;
+    this.adsBlend = 0;
     this.shotsFired = 0;
     this.shotsHit = 0;
     this.killFeed = [];
 
-    const ak = this.luaRuntime.weapons.ak47;
-    const g18 = this.luaRuntime.weapons.glock18;
-    this.ammoState = {
-      ak47: { mag: ak.magSize, reserve: ak.reserveMax },
-      glock18: { mag: g18.magSize, reserve: g18.reserveMax },
-    };
+    this.ammoState = createFullAmmoState(this.luaRuntime.weapons);
 
     this.switchWeapon('ak47', true);
     this.setScreenState('playing');
@@ -528,7 +556,7 @@ export class FpsEngine {
       }
     }
     if (!silent) {
-      soundEngine.playWeaponSwitch();
+      soundEngine.playWeaponSwitch(id);
     }
   }
 
@@ -626,7 +654,7 @@ export class FpsEngine {
   }
 
   private updateFrame(dt: number): void {
-    if (this.screenState === 'title') {
+    if (this.screenState === 'title' || this.screenState === 'match-setup') {
       this.skyAtmosphere.update(dt);
       this.vfx.updateAtmosphere(dt);
       this.flyoverTime += dt * 0.16;
@@ -692,11 +720,33 @@ export class FpsEngine {
     this.world.step_simulation(dt);
     const playerAlive = this.world.player_alive();
 
+    if (wasAlive && !playerAlive) {
+      this.reloading = false;
+      this.reloadTimer = 0;
+      this.adsBlend = 0;
+    }
+
     if (!wasAlive && playerAlive) {
+      // Al reaparecer, restaurar vista, altura y munición completa de todas las armas
+      this.playerY = 0;
+      this.playerVy = 0;
+      this.playerGrounded = true;
       this.yaw = 0;
       this.pitch = 0;
       this.recoilPitch = 0;
       this.recoilYaw = 0;
+      this.recoilBloom = 0;
+      this.fireCooldown = 0;
+      this.reloading = false;
+      this.reloadTimer = 0;
+      this.adsBlend = 0;
+      this.ammoState = createFullAmmoState(this.luaRuntime.weapons);
+      const respawnRig = this.weaponRigs[this.activeWeaponId];
+      if (respawnRig) {
+        respawnRig.clips['Reload']?.stop();
+        respawnRig.clips['Draw']?.reset().play();
+      }
+      this.emitHudSnapshot();
     }
 
     this.recoilPitch = THREE.MathUtils.damp(this.recoilPitch, 0, 12, dt);
@@ -705,12 +755,33 @@ export class FpsEngine {
 
     const isMoving = Math.abs(moveFwd) > 0.1 || Math.abs(moveRight) > 0.1;
 
-    // 2. Actualizar cámara en primera persona
+    // 2. Actualizar posición vertical sobre rampas/plataformas y cámara en primera persona
     const px = this.world.player_x();
-    const py = this.world.player_y();
     const pz = this.world.player_z();
 
-    if (playerAlive && isMoving && py <= 0.05) {
+    if (playerAlive) {
+      const climbStep = resolveVerticalClimbStep(
+        this.walkableSurfaces,
+        px,
+        this.playerY,
+        this.playerVy,
+        pz,
+        jump,
+        this.playerGrounded,
+        dt
+      );
+      this.playerY = climbStep.y;
+      this.playerVy = climbStep.vy;
+      this.playerGrounded = climbStep.grounded;
+
+      const wasmSync = this.world as unknown as { sync_player_elevation?: (y: number) => void };
+      if (typeof wasmSync.sync_player_elevation === 'function') {
+        wasmSync.sync_player_elevation(this.playerY);
+      }
+    }
+    const py = this.playerY;
+
+    if (playerAlive && isMoving && this.playerGrounded) {
       const speedMult = sprint && moveFwd > 0.2 ? 12.5 : 8.5;
       this.walkBobPhase += dt * speedMult;
       this.stepAccum += dt * (sprint ? 2.8 : 2.0);
@@ -802,7 +873,17 @@ export class FpsEngine {
     // 4. Sincronizar bots, eventos de combate y casquillos desde Rust WASM
     const botData = this.world.get_bot_data();
     const events = this.world.get_events();
-    this.botVisuals.syncFromWasm(botData, dt, this.assets, this.shadowsEnabled);
+    const diffProfile = getBotDifficultyProfile(
+      this.settings.botDifficulty,
+      this.luaRuntime.matchRules.botAccuracy
+    );
+    this.botVisuals.syncFromWasm(
+      botData,
+      dt,
+      this.assets,
+      this.shadowsEnabled,
+      diffProfile.turnSpeedRad
+    );
     this.botVisuals.processEvents(events, botData, px, pz, effectiveYaw, playerAlive, {
       onPlayerHurt: (flash) => {
         this.damageFlash = flash;
@@ -861,7 +942,33 @@ export class FpsEngine {
     this.shotsFired += 1;
 
     const spread = computeWeaponSpread(spec, isMoving, isAds, this.recoilBloom);
+    const effectiveYaw = this.yaw + this.recoilYaw;
+    const effectivePitch = THREE.MathUtils.clamp(this.pitch + this.recoilPitch, -1.46, 1.46);
+    const wasmHasElevation =
+      typeof (this.world as unknown as { sync_player_elevation?: unknown }).sync_player_elevation ===
+      'function';
+
+    let compensatedPitch: number | null = null;
+    if (!wasmHasElevation && this.playerY > 0.14) {
+      compensatedPitch = computeCompensatedElevatedShotPitch(
+        this.world.player_x(),
+        this.playerY,
+        this.world.player_z(),
+        effectiveYaw,
+        effectivePitch,
+        this.activeColliders,
+        this.walkableSurfaces,
+        this.world.get_bot_data()
+      );
+      if (compensatedPitch !== null) {
+        this.world.set_player_look(effectiveYaw, compensatedPitch);
+      }
+    }
+
     const res = this.world.fire_player_shot(spread, spec.damage, spec.headshotMultiplier);
+    if (compensatedPitch !== null) {
+      this.world.set_player_look(effectiveYaw, effectivePitch);
+    }
 
     const hitType = res[0];
     const hx = res[1];

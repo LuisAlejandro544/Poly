@@ -9,7 +9,9 @@ import type { GameSettings, HudSnapshot } from './types';
 export const INITIAL_SETTINGS: GameSettings = {
   sensitivity: 1.0,
   fov: 74,
-  botsPerTeam: 4,
+  alliesCount: 4,
+  hostilesCount: 5,
+  botDifficulty: 'tactical',
   targetScore: 20,
   volume: 0.75,
   touchMode: 'auto',

@@ -7,13 +7,14 @@ Guía operativa para agentes de código que trabajen en **Metropolitano: Operaci
 1. **Verificación obligatoria tras cambios**:
    - Ejecutar `npm run lint` (`tsc --noEmit`) y `npm run build` (`vite build`) antes de dar por terminada cualquier tarea.
    - Si se modifican archivos `.lua`, validar su ejecución directa con `wasmoon` en Node.js.
-2. **Sincronización de colisiones y mapa**:
+2. **Sincronización de colisiones, elevación y mapa**:
    - Nunca editar manualmente coordenadas en `src/game/metropolitanoColliders.json` si se modifica la geometría en `blender_scripts/build_metropolitano.py`; mantener ambos sincronizados.
-   - `TacticalWorld` (Rust WASM en `rust-engine/src/lib.rs`) es la única fuente de verdad para colisiones, raycasting e IA táctica A* (consumiendo `metropolitanoColliders.json` y soportando parches en vivo mediante `FpsEngine.updateCollidersFromJson`).
+   - Mantener alineadas las rampas escalables y losas de 2ª planta entre `src/game/engine/mapDestructionAndClimb.ts`, `src/game/engine/surfacePhysics.ts` y `blender_scripts/maps/metropolitano.py`.
+   - `TacticalWorld` (Rust WASM en `rust-engine/src/lib.rs`) es la única fuente de verdad para colisiones base, raycasting e IA táctica A* (consumiendo `metropolitanoColliders.json`, parches en vivo mediante `FpsEngine.updateCollidersFromJson` y perfil humano de dificultad mediante `set_ai_profile`).
 3. **Rendimiento en el bucle 60fps (`src/game/fpsEngine.ts`)**:
    - Evitar asignaciones de objetos `THREE.Vector3`, `Quaternion` o `Euler` dentro de `updateFrame`; reutilizar las constantes scratch (`_vecA`, `_vecB`, `_vecC`, `_quatA`, `_eulerA`).
-   - Mantener la emisión de estado hacia React (`emitHudSnapshot`) limitada (~12 Hz) y respetar `shouldRunRenderLoop` para detener el bucle `requestAnimationFrame` cuando la app está pausada, en segundo plano o en menús sin visor 3D.
-   - El cielo procedural (`skyAtmosphere.ts`) hornea su `PMREM` al inicio sin asignaciones por frame, y `pbrMaterialEnhancer.ts` calcula UVs/VertexColors una sola vez al cargar los `.glb`.
+   - Mantener la emisión de estado hacia React (`emitHudSnapshot`) limitada (~12 Hz) y respetar `shouldRunRenderLoop` para detener el bucle `requestAnimationFrame` cuando la app está pausada, en segundo plano o en menús sin visor 3D (limitando `title` y `match-setup` a ~25 FPS).
+   - El cielo procedural (`skyAtmosphere.ts`) hornea su `PMREM` al inicio sin asignaciones por frame, y `pbrMaterialEnhancer.ts` / `mapDestructionAndClimb.ts` construyen sus texturas compartidas una sola vez al cargar la escena.
 4. **Audio y Recursos**:
    - Los sonidos viven en `public/audio/*.ogg` bajo licencia CC0 y se cargan mediante `soundEngine.preloadSounds()`. No introducir dependencias con licencias incompatibles.
 5. **Scripts Lua 5.5**:

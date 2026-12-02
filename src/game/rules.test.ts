@@ -7,19 +7,23 @@ import {
   computeAccuracyPercent,
   computeWeaponSpread,
   consumeAmmo,
+  createFullAmmoState,
   formatBytesLabel,
   formatMatchClock,
   getAlphaCategoryFromPath,
+  getBotDifficultyProfile,
   getEffectiveFrameIntervalMs,
   getGraphicsQualityProfile,
   getNextWeaponId,
   isAllowedGithubReleaseUrl,
   isSafeAlphaLogicalPath,
   parseAlphaReleaseManifest,
+  sampleWalkableSurfaceHeight,
   sanitizeGameSettings,
   shouldRunRenderLoop,
 } from './rules';
-import type { GameSettings } from './types';
+import { resolveVerticalClimbStep } from './engine/surfacePhysics';
+import type { GameSettings, WalkableSurface } from './types';
 import type { WeaponSpec } from '../lua/luaRuntime';
 
 const MOCK_AK: WeaponSpec = {
@@ -119,6 +123,7 @@ test('graphics quality profiles scale shadows, pixel ratio, and pools safely', (
 test('render loop pauses when hidden, suspended, paused, or covered by opaque screens', () => {
   assert.equal(shouldRunRenderLoop('playing', false, false), true);
   assert.equal(shouldRunRenderLoop('title', false, false), true);
+  assert.equal(shouldRunRenderLoop('match-setup', false, false), true);
   assert.equal(shouldRunRenderLoop('armory', false, false), true);
   assert.equal(shouldRunRenderLoop('paused', false, false), false);
   assert.equal(shouldRunRenderLoop('gameover', false, false), false);
@@ -128,12 +133,13 @@ test('render loop pauses when hidden, suspended, paused, or covered by opaque sc
   assert.equal(shouldRunRenderLoop('playing', false, true), false);
 
   assert.equal(getEffectiveFrameIntervalMs('title', 60, false), 40);
+  assert.equal(getEffectiveFrameIntervalMs('match-setup', 60, false), 40);
   assert.equal(getEffectiveFrameIntervalMs('playing', 60, false), 15);
   assert.equal(getEffectiveFrameIntervalMs('playing', 30, false), 31.5);
   assert.equal(getEffectiveFrameIntervalMs('playing', 60, true), 80);
 });
 
-test('clampFpsLimit and sanitizeGameSettings enforce valid bounds', () => {
+test('clampFpsLimit and sanitizeGameSettings enforce valid bounds and migrate botsPerTeam', () => {
   assert.equal(clampFpsLimit(30), 30);
   assert.equal(clampFpsLimit(60), 60);
   assert.equal(clampFpsLimit(120), 60);
@@ -141,7 +147,9 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds', () => {
   const defaults: GameSettings = {
     sensitivity: 1.0,
     fov: 74,
-    botsPerTeam: 4,
+    alliesCount: 4,
+    hostilesCount: 5,
+    botDifficulty: 'tactical',
     targetScore: 20,
     volume: 0.75,
     touchMode: 'auto',
@@ -153,6 +161,9 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds', () => {
     {
       sensitivity: 99,
       fov: 10,
+      alliesCount: -2,
+      hostilesCount: 99,
+      botDifficulty: 'veteran',
       graphicsQuality: 'low',
       fpsLimit: 30,
       touchMode: 'always',
@@ -161,10 +172,86 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds', () => {
   );
   assert.equal(sanitized.sensitivity, 2.5);
   assert.equal(sanitized.fov, 60);
+  assert.equal(sanitized.alliesCount, 0);
+  assert.equal(sanitized.hostilesCount, 8);
+  assert.equal(sanitized.botDifficulty, 'veteran');
   assert.equal(sanitized.graphicsQuality, 'low');
   assert.equal(sanitized.fpsLimit, 30);
   assert.equal(sanitized.touchMode, 'always');
-  assert.equal(sanitized.botsPerTeam, 4);
+
+  const migrated = sanitizeGameSettings({ botsPerTeam: 3 }, defaults);
+  assert.equal(migrated.alliesCount, 3);
+  assert.equal(migrated.hostilesCount, 4);
+  assert.equal(migrated.botDifficulty, 'tactical');
+});
+
+test('createFullAmmoState resets magazine and reserve for all weapons on respawn', () => {
+  const full = createFullAmmoState({
+    ak47: { magSize: 30, reserveMax: 150 },
+    glock18: { magSize: 20, reserveMax: 120 },
+  });
+  assert.deepEqual(full, {
+    ak47: { mag: 30, reserve: 150 },
+    glock18: { mag: 20, reserve: 120 },
+  });
+});
+
+test('getBotDifficultyProfile scales reaction, turn speed, accuracy, and damage monotonically', () => {
+  const recruit = getBotDifficultyProfile('recruit', 0.46);
+  const tactical = getBotDifficultyProfile('tactical', 0.46);
+  const veteran = getBotDifficultyProfile('veteran', 0.46);
+  const elite = getBotDifficultyProfile('elite', 0.46);
+
+  assert.ok(recruit.accuracy < tactical.accuracy);
+  assert.ok(tactical.accuracy < veteran.accuracy);
+  assert.ok(veteran.accuracy < elite.accuracy);
+
+  assert.ok(recruit.reactionSec > tactical.reactionSec);
+  assert.ok(tactical.reactionSec > veteran.reactionSec);
+  assert.ok(veteran.reactionSec > elite.reactionSec);
+
+  assert.ok(recruit.turnSpeedRad < tactical.turnSpeedRad);
+  assert.ok(tactical.turnSpeedRad < veteran.turnSpeedRad);
+  assert.ok(veteran.turnSpeedRad < elite.turnSpeedRad);
+  assert.ok(recruit.damageScale < elite.damageScale);
+});
+
+test('walkable surfaces and resolveVerticalClimbStep climb ramps and elevated decks cleanly', () => {
+  const ramp: WalkableSurface = {
+    minX: -1,
+    maxX: 1,
+    minZ: 0,
+    maxZ: 10,
+    yStart: 0,
+    yEnd: 4,
+    slopeAxis: 'z',
+    thickness: 0.3,
+    tag: 'test_ramp',
+  };
+  const midHeight = sampleWalkableSurfaceHeight(ramp, 0, 5);
+  assert.equal(midHeight, 2);
+
+  // Al avanzar desde z=0 (h=0) hasta z=1 (h=0.4), dentro de STEP_UP_MAX=0.58, debe subir suavemente
+  const stepUp = resolveVerticalClimbStep([ramp], 0, 0, 0, 1, false, true, 1 / 60);
+  assert.equal(stepUp.grounded, true);
+  assert.ok(Math.abs(stepUp.y - 0.4) < 1e-4);
+
+  // Salto desde una plataforma plana de altura 2.65m debe despegar hacia arriba
+  const deck: WalkableSurface = {
+    minX: 4,
+    maxX: 8,
+    minZ: -2,
+    maxZ: 2,
+    yStart: 2.65,
+    yEnd: 2.65,
+    slopeAxis: 'flat',
+    thickness: 0.3,
+    tag: 'test_deck',
+  };
+  const jump = resolveVerticalClimbStep([deck], 6, 2.65, 0, 0, true, true, 1 / 60);
+  assert.equal(jump.grounded, false);
+  assert.ok(jump.y > 2.65);
+  assert.ok(jump.vy > 7.0);
 });
 
 test('alpha-latest manifest parser filters unsafe paths and validates URLs', () => {

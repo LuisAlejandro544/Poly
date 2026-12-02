@@ -30,9 +30,29 @@ pub(crate) struct BotStepCtx<'a> {
     pub(crate) hostile_score: &'a mut u32,
     pub(crate) target_score: u32,
     pub(crate) bot_accuracy: f32,
+    pub(crate) ai_reaction_sec: f32,
+    pub(crate) ai_turn_speed_rad: f32,
+    pub(crate) ai_damage_scale: f32,
+    pub(crate) ai_cover_hp_threshold: f32,
     pub(crate) respawn_delay: f32,
     pub(crate) match_over: &'a mut bool,
     pub(crate) winner_team: &'a mut i8,
+}
+
+fn turn_toward_yaw(current: f32, target: f32, max_step: f32) -> f32 {
+    let mut diff = target - current;
+    let two_pi = std::f32::consts::TAU;
+    while diff > std::f32::consts::PI {
+        diff -= two_pi;
+    }
+    while diff < -std::f32::consts::PI {
+        diff += two_pi;
+    }
+    if diff.abs() <= max_step {
+        target
+    } else {
+        current + diff.signum() * max_step
+    }
 }
 
 pub(crate) fn make_bot(id: u32, team: u8, role: u8, sx: f32, sz: f32, slot: u32) -> Bot {
@@ -439,7 +459,9 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
 
             let to_x = (tx - bx) / dist.max(0.01);
             let to_z = (tz - bz) / dist.max(0.01);
-            ctx.bots[i].yaw = (-to_x).atan2(-to_z);
+            let desired_yaw = (-to_x).atan2(-to_z);
+            let max_turn = ctx.ai_turn_speed_rad * dt;
+            ctx.bots[i].yaw = turn_toward_yaw(ctx.bots[i].yaw, desired_yaw, max_turn);
 
             if ctx.bots[i].mag_ammo == 0 && ctx.bots[i].reload_timer <= 0.0 {
                 ctx.bots[i].reload_timer = BOT_RELOAD_SEC;
@@ -447,19 +469,24 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
                 assign_tactical_goal(ctx.bots, i, ctx.nav, ctx.colliders, ctx.rng_state, Some((tx, tz)), true);
             }
 
-            // Si está herido o recargando, correr hacia cobertura mediante ruta A*
+            // Si está herido (según umbral de dificultad) o recargando, correr hacia cobertura mediante ruta A*
             if ctx.bots[i].mode == BotMode::Reload
-                || (ctx.bots[i].hp < 36.0 && ctx.bots[i].under_fire_timer > 0.5)
+                || (ctx.bots[i].hp < ctx.ai_cover_hp_threshold && ctx.bots[i].under_fire_timer > 0.35)
             {
                 ctx.bots[i].mode = BotMode::SeekCover;
                 let (mx, mz) = follow_bot_path(&mut ctx.bots[i]);
                 move_x = mx;
                 move_z = mz;
             } else {
+                let was_engaging = ctx.bots[i].mode == BotMode::Engage;
                 ctx.bots[i].mode = BotMode::Engage;
+                if !was_engaging {
+                    ctx.bots[i].reaction_timer =
+                        ctx.ai_reaction_sec * (0.8 + 0.4 * next_rand(ctx.rng_state));
+                }
                 ctx.bots[i].strafe_timer -= dt;
                 if ctx.bots[i].strafe_timer <= 0.0 {
-                    ctx.bots[i].strafe_timer = 0.8 + next_rand(ctx.rng_state) * 1.1;
+                    ctx.bots[i].strafe_timer = 0.75 + next_rand(ctx.rng_state) * 1.15;
                     ctx.bots[i].strafe_dir = -ctx.bots[i].strafe_dir;
                 }
 
@@ -481,9 +508,14 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
                 move_z = to_z * push + perp_z * 0.72;
                 speed = BOT_MAX_SPEED * 0.84;
 
-                // Tiempo de reacción humano y ráfagas
+                // Tiempo de reacción humano, puntería alineada y ráfagas con flinch bajo fuego
+                let mut yaw_err = (desired_yaw - ctx.bots[i].yaw).abs();
+                if yaw_err > std::f32::consts::PI {
+                    yaw_err = std::f32::consts::TAU - yaw_err;
+                }
                 ctx.bots[i].reaction_timer = (ctx.bots[i].reaction_timer - dt).max(0.0);
                 if ctx.bots[i].reaction_timer <= 0.0
+                    && yaw_err < 0.38
                     && ctx.bots[i].fire_cooldown <= 0.0
                     && ctx.bots[i].reload_timer <= 0.0
                     && ctx.bots[i].mag_ammo > 0
@@ -503,7 +535,9 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
 
                     let dist_factor = (1.0 - dist / 60.0).max(0.32);
                     let moving_penalty = 0.88;
-                    let hit = next_rand(ctx.rng_state) < (ctx.bot_accuracy * dist_factor * moving_penalty);
+                    let flinch_penalty = if ctx.bots[i].under_fire_timer > 1.4 { 0.78 } else { 1.0 };
+                    let hit = next_rand(ctx.rng_state)
+                        < (ctx.bot_accuracy * dist_factor * moving_penalty * flinch_penalty);
 
                     let muzzle_x = bx - ctx.bots[i].yaw.sin() * 0.55;
                     let muzzle_z = bz - ctx.bots[i].yaw.cos() * 0.55;
@@ -522,7 +556,7 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
                     ctx.event_buf.push(my_team as f32);
 
                     if hit {
-                        let dmg = 8.5 + next_rand(ctx.rng_state) * 5.0;
+                        let dmg = (8.5 + next_rand(ctx.rng_state) * 5.0) * ctx.ai_damage_scale;
                         if target_idx == -1 {
                             *ctx.player_hp -= dmg;
                             ctx.event_buf.push(2.0);
@@ -572,7 +606,7 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
                                 ctx.event_buf.push(0.0);
                                 ctx.event_buf.push(0.0);
                                 update_win_condition(ctx);
-                            } else if ctx.bots[tidx].hp < 45.0 {
+                            } else if ctx.bots[tidx].hp < ctx.ai_cover_hp_threshold {
                                 ctx.bots[tidx].mode = BotMode::SeekCover;
                                 assign_tactical_goal(ctx.bots, tidx, ctx.nav, ctx.colliders, ctx.rng_state, Some((bx, bz)), true);
                             }
@@ -582,7 +616,7 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
             }
         } else {
             // Sin línea de visión directa: recargar si es bajo, perseguir última amenaza o patrullar vía A*
-            ctx.bots[i].reaction_timer = 0.14;
+            ctx.bots[i].reaction_timer = ctx.ai_reaction_sec;
             if ctx.bots[i].mag_ammo < 12 && ctx.bots[i].reload_timer <= 0.0 {
                 ctx.bots[i].reload_timer = BOT_RELOAD_SEC;
             }
@@ -602,7 +636,8 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
                 if ctx.bots[i].hold_timer <= 0.0 {
                     ctx.bots[i].hold_timer = 1.1 + next_rand(ctx.rng_state) * 1.4;
                     let look_z = if my_team == 0 { -10.0 } else { 10.0 };
-                    ctx.bots[i].yaw = (-(0.0 - bx)).atan2(-(look_z - bz));
+                    let target_yaw = (-(0.0 - bx)).atan2(-(look_z - bz));
+                    ctx.bots[i].yaw = turn_toward_yaw(ctx.bots[i].yaw, target_yaw, ctx.ai_turn_speed_rad * dt);
                 } else {
                     ctx.bots[i].hold_timer -= dt;
                     if ctx.bots[i].hold_timer <= 0.0 {
@@ -611,7 +646,8 @@ pub(crate) fn step_bots(ctx: &mut BotStepCtx<'_>, dt: f32) {
                     }
                 }
             } else {
-                ctx.bots[i].yaw = (-move_x).atan2(-move_z);
+                let move_yaw = (-move_x).atan2(-move_z);
+                ctx.bots[i].yaw = turn_toward_yaw(ctx.bots[i].yaw, move_yaw, ctx.ai_turn_speed_rad * dt);
             }
         }
 

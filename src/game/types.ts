@@ -6,6 +6,7 @@ import type { WeaponId } from '../lua/luaRuntime';
 
 export type ScreenState =
   | 'title'
+  | 'match-setup'
   | 'armory'
   | 'settings'
   | 'loading'
@@ -16,6 +17,7 @@ export type ScreenState =
 export type TouchMode = 'auto' | 'always' | 'off';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type FpsLimit = 30 | 60;
+export type BotDifficulty = 'recruit' | 'tactical' | 'veteran' | 'elite';
 
 export interface ColliderBox {
   minX: number;
@@ -27,10 +29,30 @@ export interface ColliderBox {
   tag: string;
 }
 
+export interface WalkableSurface {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  /** Altura base del plano (o inicio de rampa). */
+  yStart: number;
+  /** Altura final de rampa (igual a yStart para plataformas planas). */
+  yEnd: number;
+  /** Eje de inclinación de rampa o 'flat' para superficies horizontales. */
+  slopeAxis: 'flat' | 'x' | 'z';
+  /** Espesor inferior para evitar traspasar techos desde abajo. */
+  thickness?: number;
+  tag: string;
+}
+
 export interface GameSettings {
   sensitivity: number;
   fov: number;
-  botsPerTeam: number;
+  alliesCount: number;
+  hostilesCount: number;
+  botDifficulty: BotDifficulty;
+  /** Compatibilidad de migración con ajustes previos. */
+  botsPerTeam?: number;
   targetScore: number;
   volume: number;
   touchMode: TouchMode;

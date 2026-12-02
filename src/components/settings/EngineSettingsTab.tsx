@@ -1,7 +1,7 @@
 /**
  * Pestaña de parámetros del motor en Ajustes.
- * Gestiona sensibilidad, FOV, bots por escuadrón, objetivo de bajas, volumen,
- * controles táctiles, calidad gráfica 3D y límite de FPS.
+ * Gestiona sensibilidad, FOV, volumen, controles táctiles, calidad gráfica 3D y límite de FPS.
+ * (La cantidad de enemigos, aliados, dificultad y meta de bajas se configuran antes de jugar).
  */
 
 import React from 'react';
@@ -36,24 +36,6 @@ export const EngineSettingsTab: React.FC<EngineSettingsTabProps> = ({
       step={1}
       value={settings.fov}
       onChange={(v) => onUpdateSettings({ ...settings, fov: v })}
-    />
-    <RangeControl
-      label="Bots por Escuadrón"
-      valueDisplay={`${settings.botsPerTeam} Aliados · ${settings.botsPerTeam + 1} Hostiles`}
-      min={2}
-      max={6}
-      step={1}
-      value={settings.botsPerTeam}
-      onChange={(v) => onUpdateSettings({ ...settings, botsPerTeam: v })}
-    />
-    <RangeControl
-      label="Objetivo de Bajas"
-      valueDisplay={`${settings.targetScore} bajas`}
-      min={10}
-      max={40}
-      step={5}
-      value={settings.targetScore}
-      onChange={(v) => onUpdateSettings({ ...settings, targetScore: v })}
     />
     <RangeControl
       label="Volumen de Audio WebAudio"
@@ -103,7 +85,7 @@ export const EngineSettingsTab: React.FC<EngineSettingsTabProps> = ({
           {settings.graphicsQuality === 'low'
             ? 'Sin sombras · Máx. fluidez'
             : settings.graphicsQuality === 'medium'
-              ? 'Sombras 512px · Equilibrada'
+              ? 'Sombras 1024px · Equilibrada'
               : 'Sombras 1024px · Máx. detalle'}
         </span>
       </div>

@@ -16,12 +16,14 @@ import type {
 } from './game/types';
 import type { WeaponId } from './lua/luaRuntime';
 import { TitleScreen } from './components/TitleScreen';
+import { MatchSetupScreen } from './components/MatchSetupScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { ArmoryScreen } from './components/ArmoryScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { ControlsModal } from './components/ControlsModal';
 import { PlayingHUD } from './components/PlayingHUD';
 import { MatchEndModal, PauseModal } from './components/GameModals';
+import { getBotDifficultyProfile } from './game/rules';
 import {
   hydrateSettingsFromNativeDisk,
   loadSettingsSync,
@@ -142,13 +144,21 @@ export default function App() {
     engine.startNewMatch();
   }, [assetsReady]);
 
-  // Atajo Enter / Space desde la pantalla de Título
+  // Atajos de teclado en Título y Configuración previa
   useEffect(() => {
-    if (screenState !== 'title' || showControlsModal) return;
+    if ((screenState !== 'title' && screenState !== 'match-setup') || showControlsModal) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Enter' || e.code === 'Space') {
+      if (screenState === 'title' && (e.code === 'Enter' || e.code === 'Space')) {
         e.preventDefault();
-        void handlePlay();
+        engineRef.current?.setScreenState('match-setup');
+      } else if (screenState === 'match-setup') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          engineRef.current?.setScreenState('title');
+        } else if (e.code === 'Enter') {
+          e.preventDefault();
+          void handlePlay();
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -203,10 +213,22 @@ export default function App() {
 
       {screenState === 'title' && (
         <TitleScreen
-          onPlay={() => void handlePlay()}
+          alliesCount={settings.alliesCount}
+          hostilesCount={settings.hostilesCount}
+          difficultyLabel={getBotDifficultyProfile(settings.botDifficulty).label}
+          onPlay={() => engineRef.current?.setScreenState('match-setup')}
           onOpenArmory={() => void handleOpenArmory()}
           onOpenSettings={() => engineRef.current?.setScreenState('settings')}
           onOpenControls={() => setShowControlsModal(true)}
+        />
+      )}
+
+      {screenState === 'match-setup' && (
+        <MatchSetupScreen
+          settings={settings}
+          onUpdateSettings={handleUpdateSettings}
+          onBack={() => engineRef.current?.setScreenState('title')}
+          onDeploy={() => void handlePlay()}
         />
       )}
 

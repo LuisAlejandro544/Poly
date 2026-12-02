@@ -6,12 +6,25 @@
 
 import type { WeaponSpec, WeaponId } from '../lua/luaRuntime';
 import type {
+  BotDifficulty,
   FpsLimit,
   GameSettings,
   GraphicsQuality,
   ScreenState,
+  WalkableSurface,
   WeaponAmmoState,
 } from './types';
+
+export interface BotDifficultyProfile {
+  id: BotDifficulty;
+  label: string;
+  description: string;
+  accuracy: number;
+  reactionSec: number;
+  turnSpeedRad: number;
+  damageScale: number;
+  coverHpThreshold: number;
+}
 
 export interface GraphicsQualityProfile {
   quality: GraphicsQuality;
@@ -35,12 +48,17 @@ export function shouldRunRenderLoop(
   appSuspended: boolean
 ): boolean {
   if (pageHidden || appSuspended) return false;
-  return screenState === 'title' || screenState === 'armory' || screenState === 'playing';
+  return (
+    screenState === 'title' ||
+    screenState === 'match-setup' ||
+    screenState === 'armory' ||
+    screenState === 'playing'
+  );
 }
 
 /**
  * Calcula el intervalo mínimo entre frames (en ms) según pantalla, límite de FPS y rasterizador.
- * En la pantalla de título limita el sobrevuelo a ~25 FPS para evitar calentar el dispositivo en reposo.
+ * En título y configuración previa limita el sobrevuelo a ~25 FPS para evitar calentar el dispositivo.
  */
 export function getEffectiveFrameIntervalMs(
   screenState: ScreenState,
@@ -48,7 +66,7 @@ export function getEffectiveFrameIntervalMs(
   isSoftwareGl: boolean
 ): number {
   if (isSoftwareGl) return 80;
-  if (screenState === 'title') return 40;
+  if (screenState === 'title' || screenState === 'match-setup') return 40;
   return fpsLimit === 30 ? 31.5 : 15.0;
 }
 
@@ -87,6 +105,111 @@ export function consumeAmmo(ammo: WeaponAmmoState): { next: WeaponAmmoState; fir
     next: { mag: ammo.mag - 1, reserve: ammo.reserve },
     fired: true,
   };
+}
+
+/**
+ * Restaura munición completa (cargador + reserva máxima) para todas las armas al iniciar o reaparecer.
+ */
+export function createFullAmmoState(
+  weapons: Record<WeaponId, Pick<WeaponSpec, 'magSize' | 'reserveMax'>>
+): Record<WeaponId, WeaponAmmoState> {
+  return {
+    ak47: { mag: weapons.ak47.magSize, reserve: weapons.ak47.reserveMax },
+    glock18: { mag: weapons.glock18.magSize, reserve: weapons.glock18.reserveMax },
+  };
+}
+
+/**
+ * Perfiles calibrados de inteligencia, reacción humana, giro y puntería para bots.
+ */
+export function getBotDifficultyProfile(
+  difficulty: BotDifficulty,
+  baseLuaAccuracy = 0.46
+): BotDifficultyProfile {
+  const safeBase = Number.isFinite(baseLuaAccuracy)
+    ? Math.max(0.15, Math.min(0.85, baseLuaAccuracy))
+    : 0.46;
+
+  switch (difficulty) {
+    case 'recruit':
+      return {
+        id: 'recruit',
+        label: 'Recluta',
+        description: 'Reacción lenta, ráfagas cortas imprecisas y menor presión táctica.',
+        accuracy: Math.max(0.16, Math.min(0.45, safeBase * 0.56)),
+        reactionSec: 0.48,
+        turnSpeedRad: 5.4,
+        damageScale: 0.72,
+        coverHpThreshold: 32,
+      };
+    case 'veteran':
+      return {
+        id: 'veteran',
+        label: 'Veterano',
+        description: 'Flanquean agresivamente, buscan cobertura al ser dañados y disparan con precisión.',
+        accuracy: Math.max(0.35, Math.min(0.78, safeBase * 1.32)),
+        reactionSec: 0.21,
+        turnSpeedRad: 9.6,
+        damageScale: 1.12,
+        coverHpThreshold: 52,
+      };
+    case 'elite':
+      return {
+        id: 'elite',
+        label: 'Élite',
+        description: 'Reacción rápida, giro veloz hacia disparos, ráfagas letales y uso constante de cobertura.',
+        accuracy: Math.max(0.48, Math.min(0.9, safeBase * 1.65)),
+        reactionSec: 0.13,
+        turnSpeedRad: 12.6,
+        damageScale: 1.28,
+        coverHpThreshold: 58,
+      };
+    case 'tactical':
+    default:
+      return {
+        id: 'tactical',
+        label: 'Táctico',
+        description: 'Comportamiento humano equilibrado: cobertura, flanqueo y ráfagas controladas.',
+        accuracy: Math.max(0.24, Math.min(0.68, safeBase * 0.96)),
+        reactionSec: 0.3,
+        turnSpeedRad: 7.4,
+        damageScale: 0.96,
+        coverHpThreshold: 44,
+      };
+  }
+}
+
+/**
+ * Evalúa la altura exacta de una superficie plana o rampa inclinada en (x, z).
+ */
+export function sampleWalkableSurfaceHeight(
+  surface: WalkableSurface,
+  x: number,
+  z: number,
+  margin = 0.24
+): number | null {
+  if (
+    x < surface.minX - margin ||
+    x > surface.maxX + margin ||
+    z < surface.minZ - margin ||
+    z > surface.maxZ + margin
+  ) {
+    return null;
+  }
+
+  if (surface.slopeAxis === 'flat') {
+    return surface.yStart;
+  }
+
+  if (surface.slopeAxis === 'x') {
+    const span = Math.max(0.01, surface.maxX - surface.minX);
+    const t = Math.max(0, Math.min(1, (x - surface.minX) / span));
+    return surface.yStart + (surface.yEnd - surface.yStart) * t;
+  }
+
+  const span = Math.max(0.01, surface.maxZ - surface.minZ);
+  const t = Math.max(0, Math.min(1, (z - surface.minZ) / span));
+  return surface.yStart + (surface.yEnd - surface.yStart) * t;
 }
 
 export function computeAccuracyPercent(shotsFired: number, shotsHit: number): number {
@@ -186,10 +309,25 @@ export function sanitizeGameSettings(
     typeof raw.fov === 'number' && Number.isFinite(raw.fov)
       ? Math.round(Math.max(60, Math.min(95, raw.fov)))
       : defaults.fov;
-  const botsPerTeam =
+  const legacyBots =
     typeof raw.botsPerTeam === 'number' && Number.isFinite(raw.botsPerTeam)
-      ? Math.round(Math.max(2, Math.min(6, raw.botsPerTeam)))
-      : defaults.botsPerTeam;
+      ? Math.round(Math.max(1, Math.min(6, raw.botsPerTeam)))
+      : null;
+  const alliesCount =
+    typeof raw.alliesCount === 'number' && Number.isFinite(raw.alliesCount)
+      ? Math.round(Math.max(0, Math.min(6, raw.alliesCount)))
+      : (legacyBots ?? defaults.alliesCount);
+  const hostilesCount =
+    typeof raw.hostilesCount === 'number' && Number.isFinite(raw.hostilesCount)
+      ? Math.round(Math.max(1, Math.min(8, raw.hostilesCount)))
+      : (legacyBots !== null ? Math.min(8, legacyBots + 1) : defaults.hostilesCount);
+  const botDifficulty: BotDifficulty =
+    raw.botDifficulty === 'recruit' ||
+    raw.botDifficulty === 'tactical' ||
+    raw.botDifficulty === 'veteran' ||
+    raw.botDifficulty === 'elite'
+      ? raw.botDifficulty
+      : defaults.botDifficulty;
   const targetScore =
     typeof raw.targetScore === 'number' && Number.isFinite(raw.targetScore)
       ? Math.round(Math.max(10, Math.min(40, raw.targetScore)))
@@ -216,7 +354,9 @@ export function sanitizeGameSettings(
   return {
     sensitivity,
     fov,
-    botsPerTeam,
+    alliesCount,
+    hostilesCount,
+    botDifficulty,
     targetScore,
     volume,
     touchMode,

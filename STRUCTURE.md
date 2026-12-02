@@ -48,6 +48,7 @@
 │   │   └── soundEngine.ts           # Reproductor Web Audio API sobre muestras .ogg (empaquetadas o alpha-latest) + paneo 3D
 │   ├── components/                  # UI modular React móvil horizontal
 │   │   ├── TitleScreen.tsx          # Pantalla de título con fondo cinemático
+│   │   ├── MatchSetupScreen.tsx     # Configuración previa a partida (enemigos, aliados, dificultad IA, meta)
 │   │   ├── LoadingScreen.tsx        # Carga de motor WASM/GLB/Lua/Audio
 │   │   ├── ArmoryScreen.tsx         # Armería 3D interactiva con prueba de fuego y recarga
 │   │   ├── PlayingHUD.tsx           # Marcador, vida, arma, killfeed e indicador de daño
@@ -58,7 +59,7 @@
 │   │   ├── SettingsScreen.tsx       # Contenedor de pestañas de Configuración
 │   │   └── settings/                # Pestañas y controles modulares de Ajustes
 │   │       ├── RangeControl.tsx     # Control deslizante táctico reutilizable
-│   │       ├── EngineSettingsTab.tsx# Gráficos (Baja/Media/Alta), FPS (30/60), cámara, audio y bot
+│   │       ├── EngineSettingsTab.tsx# Gráficos (Baja/Media/Alta), FPS (30/60), cámara y audio
 │   │       ├── LuaEditorTab.tsx     # Editor en vivo de scripts Lua 5.5 con validación wasmoon
 │   │       └── AlphaRawTab.tsx      # Canal Alpha Tester Raw desde GitHub
 │   ├── game/
@@ -66,22 +67,24 @@
 │   │   ├── alphaReleaseUpdater.ts   # Descarga incremental SHA-256 y caché (alpha-app.js/css, .wasm, .glb, .ogg) desde Pre-release alpha-latest
 │   │   ├── blenderAssetLoader.ts    # Cargador cacheado de .glb (empaquetados o alpha-latest) con clonación de esqueletos
 │   │   ├── defaults.ts              # Configuración inicial (`INITIAL_SETTINGS`), HUD inicial y estadísticas fallback de armas
-│   │   ├── fpsEngine.ts             # Orquestador del bucle Three.js (12 Hz HUD, suspensión térmica) + Rust WASM + calidad/FPS
+│   │   ├── fpsEngine.ts             # Orquestador del bucle Three.js (12 Hz HUD, suspensión térmica) + Rust WASM + escalada
 │   │   ├── engine/                  # Submódulos Zero-GC del motor 3D FPS
 │   │   │   ├── types.ts             # Tipos internos de rigs, tracers, impactos y opciones
 │   │   │   ├── rendererSetup.ts     # Detección SwiftShader/móvil, WebGLRenderer, luces, sombras y niebla
 │   │   │   ├── skyAtmosphere.ts     # Domo de cielo procedural (sol, nubes) y cubemap PBR IBL del cielo
 │   │   │   ├── pbrMaterialEnhancer.ts # UVs triplanares, texturas CanvasTexture y colorización PBR de Glock 18, carros y paredes
+│   │   │   ├── mapDestructionAndClimb.ts # Rampas hacia techo Metro/2ª planta, pasarelas, cajas, cráteres y escombros
+│   │   │   ├── surfacePhysics.ts    # Físicas verticales de rampas/plataformas y compensación de disparo elevado
 │   │   │   ├── vfxPool.ts           # Pool Zero-GC de trazadoras, chispas, polvo, fogonazos y casquillos
 │   │   │   ├── weaponRigManager.ts  # Instanciación, mejora PBR y AnimationMixers de armas para FPS y Armería
-│   │   │   ├── botVisualSync.ts     # Sincronización visual 3D de bots con materiales compartidos y animación optimizada
+│   │   │   ├── botVisualSync.ts     # Sincronización visual 3D de bots con giro angular humano suave
 │   │   │   └── inputController.ts   # Control de teclado, ratón (PointerLock), redimensionado y entrada táctil
 │   │   ├── metropolitanoColliders.json # 46 cajas AABB sincronizadas con Metropolitano
 │   │   ├── mobileDeviceBridge.ts    # Puente móvil/APK: pantalla completa, WakeLock, bloqueo horizontal y vibración
 │   │   ├── nativeStorageBridge.ts   # Puente de almacenamiento en disco nativo Tauri v2 (texto y binarios) con respaldo IndexedDB/localStorage
-│   │   ├── rules.ts / rules.test.ts # Reglas puras de dispersión, munición, perfiles gráficos, ciclo de bucle, FPS y manifiestos alpha-latest
+│   │   ├── rules.ts / rules.test.ts # Reglas puras de munición/respawn, perfiles IA/gráficos, rampas y manifiestos alpha-latest
 │   │   ├── settingsStorage.ts       # Persistencia de configuración en disco nativo APK + localStorage
-│   │   └── types.ts                 # Tipos compartidos HUD, colisiones, calidad gráfica, FPS y entrada virtual
+│   │   └── types.ts                 # Tipos compartidos HUD, superficies escalables, dificultad IA, calidad gráfica y entrada virtual
 │   ├── lua/
 │   │   └── luaRuntime.ts            # Wrapper tipado de wasmoon 2.0 (Lua 5.5 WebAssembly) con estado limpio por evaluación
 │   └── wasm/pkg/                    # Salida compilada de wasm-pack consumida por el frontend

@@ -9,6 +9,9 @@ import { soundEngine } from '../audio/soundEngine';
 import { ensureImmersiveFullscreen } from '../game/mobileDeviceBridge';
 
 interface TitleScreenProps {
+  alliesCount: number;
+  hostilesCount: number;
+  difficultyLabel: string;
   onPlay: () => void;
   onOpenArmory: () => void;
   onOpenSettings: () => void;
@@ -17,6 +20,9 @@ interface TitleScreenProps {
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
+  alliesCount,
+  hostilesCount,
+  difficultyLabel,
   onPlay,
   onOpenArmory,
   onOpenSettings,
@@ -84,7 +90,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 JUGAR PARTIDA
               </div>
               <div className="text-xs font-semibold opacity-80 mt-1">
-                Desplegar en Metropolitano · 5 vs 5 Bots
+                Configurar Despliegue · {alliesCount + 1} vs {hostilesCount} · {difficultyLabel}
               </div>
             </div>
             <Play className="w-6 h-6 fill-current shrink-0" />

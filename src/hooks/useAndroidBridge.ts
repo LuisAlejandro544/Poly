@@ -33,7 +33,12 @@ export function useAndroidBridge(
         engineRef.current?.setScreenState('playing');
         return 'handled';
       }
-      if (screenState === 'armory' || screenState === 'settings' || screenState === 'gameover') {
+      if (
+        screenState === 'match-setup' ||
+        screenState === 'armory' ||
+        screenState === 'settings' ||
+        screenState === 'gameover'
+      ) {
         engineRef.current?.setScreenState('title');
         return 'handled';
       }
