@@ -1,18 +1,18 @@
 /**
- * Cargador asíncrono de modelos .glb exportados desde Blender 4.2.
+ * Cargador asíncrono y extensible de modelos .glb exportados desde Blender/Three.
  * Utiliza THREE.GLTFLoader y reporta progreso real de descarga para la pantalla de carga.
- * Habilita sombras PBR y conserva clips de animación NLA (Idle, Fire, Reload, Draw, Run, Shoot, Death).
+ * Carga dinámicamente todos los modelos definidos en `WEAPONS` (weapons.lua) y el entorno.
  */
 
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { loadActiveAlphaReleaseBinary } from './alphaReleaseUpdater';
+import type { WeaponId, WeaponSpec } from '../lua/luaRuntime';
 
 export interface BlenderAssetBundle {
   metropolitano: GLTF;
-  ak47: GLTF;
-  glock18: GLTF;
+  weaponsByUrl: Record<string, GLTF>;
   shellCasing: GLTF;
   soldierBot: GLTF;
 }
@@ -26,6 +26,12 @@ function finalizeLoadedGltf(gltf: GLTF): GLTF {
     }
   });
   return gltf;
+}
+
+function toAlphaModelLogicalPath(url: string): string {
+  const clean = url.split('?')[0];
+  const fileName = clean.split('/').pop() || 'model.glb';
+  return `models/${fileName}`;
 }
 
 function loadGltfWithProgress(
@@ -48,7 +54,7 @@ function loadGltfWithProgress(
           }
         },
         (err) => {
-          reject(new Error(`Error cargando modelo Blender ${url}: ${String(err)}`));
+          reject(new Error(`Error cargando modelo ${url}: ${String(err)}`));
         }
       );
     };
@@ -78,44 +84,47 @@ function loadGltfWithProgress(
 }
 
 export async function loadAllBlenderAssets(
+  weapons: Record<WeaponId, WeaponSpec>,
   onProgress: (fraction: number, currentAssetLabel: string) => void
 ): Promise<BlenderAssetBundle> {
   const loader = new GLTFLoader();
+
+  const uniqueWeaponUrls = new Map<string, string>();
+  for (const spec of Object.values(weapons)) {
+    if (!uniqueWeaponUrls.has(spec.modelUrl)) {
+      uniqueWeaponUrls.set(spec.modelUrl, spec.name);
+    }
+  }
+
   const entries: Array<{
-    key: keyof BlenderAssetBundle;
+    kind: 'map' | 'casing' | 'bot' | 'weapon';
     url: string;
     logicalPath: string;
     label: string;
   }> = [
     {
-      key: 'metropolitano',
+      kind: 'map',
       url: '/models/metropolitano.glb',
       logicalPath: 'models/metropolitano.glb',
       label: 'Mapa 3D Metropolitano (Blender)',
     },
+    ...Array.from(uniqueWeaponUrls.entries()).map(([url, name]) => ({
+      kind: 'weapon' as const,
+      url,
+      logicalPath: toAlphaModelLogicalPath(url),
+      label: `Modelo ${name} y animaciones`,
+    })),
     {
-      key: 'ak47',
-      url: '/models/rifle_762.glb',
-      logicalPath: 'models/rifle_762.glb',
-      label: 'Modelo AK-47 y animaciones',
-    },
-    {
-      key: 'glock18',
-      url: '/models/pistol_9mm.glb',
-      logicalPath: 'models/pistol_9mm.glb',
-      label: 'Modelo Glock 18 y animaciones',
-    },
-    {
-      key: 'shellCasing',
+      kind: 'casing',
       url: '/models/shell_casing.glb',
       logicalPath: 'models/shell_casing.glb',
       label: 'Casquillo balístico 3D',
     },
     {
-      key: 'soldierBot',
+      kind: 'bot',
       url: '/models/soldier_bot.glb',
       logicalPath: 'models/soldier_bot.glb',
-      label: 'Personaje táctico y animaciones',
+      label: 'Soldados tácticos y animaciones',
     },
   ];
 
@@ -134,12 +143,24 @@ export async function loadAllBlenderAssets(
     )
   );
 
+  let metropolitano!: GLTF;
+  let shellCasing!: GLTF;
+  let soldierBot!: GLTF;
+  const weaponsByUrl: Record<string, GLTF> = {};
+
+  entries.forEach((entry, idx) => {
+    const gltf = results[idx];
+    if (entry.kind === 'map') metropolitano = gltf;
+    else if (entry.kind === 'casing') shellCasing = gltf;
+    else if (entry.kind === 'bot') soldierBot = gltf;
+    else weaponsByUrl[entry.url] = gltf;
+  });
+
   return {
-    metropolitano: results[0],
-    ak47: results[1],
-    glock18: results[2],
-    shellCasing: results[3],
-    soldierBot: results[4],
+    metropolitano,
+    weaponsByUrl,
+    shellCasing,
+    soldierBot,
   };
 }
 

@@ -1,7 +1,8 @@
 /**
  * Gestor visual de bots tácticos en Three.js.
- * Sincroniza posiciones, rotaciones, animaciones NLA (Idle/Run/Shoot/Death),
- * colores por equipo (Aliado vs Hostil) y eventos de combate emitidos por Rust WASM.
+ * Aplica skins tácticas de soldado (uniforme camuflado, chaleco, casco y rostro),
+ * sincroniza animaciones NLA (Idle, Run, Shoot, Crouch, Prone, StandUp, Death)
+ * y procesa eventos de combate emitidos por Rust WASM.
  */
 
 import * as THREE from 'three';
@@ -11,6 +12,7 @@ import { triggerTacticalVibration } from '../mobileDeviceBridge';
 import type { KillFeedItem } from '../types';
 import type { BotInstanceRig } from './types';
 import type { VfxPoolManager } from './vfxPool';
+import { enhanceSoldierBotVisuals } from './pbrMaterialEnhancer';
 
 export interface BotSyncCallbacks {
   onPlayerHurt: (damageFlash: number) => void;
@@ -27,7 +29,6 @@ export class BotVisualManager {
   private scene: THREE.Scene;
   private vfx: VfxPoolManager;
   private botRigs: Map<number, BotInstanceRig> = new Map();
-  private sharedMaterials: Map<string, THREE.MeshStandardMaterial> = new Map();
 
   constructor(scene: THREE.Scene, vfx: VfxPoolManager) {
     this.scene = scene;
@@ -49,53 +50,24 @@ export class BotVisualManager {
     });
   }
 
-  private getTeamMaterial(team: 0 | 1, orig: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
-    const key = `${team}:${orig.name}`;
-    const cached = this.sharedMaterials.get(key);
-    if (cached) return cached;
-
-    const armorColor = team === 0 ? 0x2563eb : 0xb91c1c;
-    const uniformColor = team === 0 ? 0x2a3644 : 0x3a2624;
-    const visorColor = team === 0 ? 0x38bdf8 : 0xf87171;
-
-    const mat = orig.clone();
-    if (orig.name.includes('ArmorMat')) mat.color.setHex(armorColor);
-    else if (orig.name.includes('UniformMat')) mat.color.setHex(uniformColor);
-    else if (orig.name.includes('VisorMat')) {
-      mat.color.setHex(visorColor);
-      mat.emissive.setHex(visorColor);
-    }
-    this.sharedMaterials.set(key, mat);
-    return mat;
-  }
-
   private ensureBotRig(
     id: number,
     team: 0 | 1,
     assets: BlenderAssetBundle,
-    shadowsEnabled: boolean
+    shadowsEnabled: boolean,
+    maxAnisotropy: number
   ): BotInstanceRig {
     const existing = this.botRigs.get(id);
     if (existing) return existing;
 
     const cloned = cloneBlenderObject(assets.soldierBot.scene);
+    enhanceSoldierBotVisuals(cloned, team, shadowsEnabled, maxAnisotropy);
+
     const group = new THREE.Group();
     group.add(cloned);
 
-    cloned.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const m = obj as THREE.Mesh;
-        m.castShadow = shadowsEnabled;
-        m.receiveShadow = true;
-        const orig = m.material as THREE.MeshStandardMaterial;
-        if (orig && orig.name) {
-          m.material = this.getTeamMaterial(team, orig);
-        }
-      }
-    });
-
     if (team === 0) {
-      const markerGeo = new THREE.OctahedronGeometry(0.11, 0);
+      const markerGeo = new THREE.OctahedronGeometry(0.1, 0);
       const markerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
       const marker = new THREE.Mesh(markerGeo, markerMat);
       marker.position.set(0, 2.08, 0);
@@ -111,9 +83,9 @@ export class BotVisualManager {
     const clips: Record<string, THREE.AnimationAction> = {};
     for (const clip of assets.soldierBot.animations) {
       const action = mixer.clipAction(clip);
-      if (clip.name === 'Death') {
+      if (clip.name === 'Death' || clip.name === 'StandUp') {
         action.loop = THREE.LoopOnce;
-        action.clampWhenFinished = true;
+        action.clampWhenFinished = clip.name === 'Death';
       } else {
         action.loop = THREE.LoopRepeat;
       }
@@ -129,6 +101,8 @@ export class BotVisualManager {
       mixer,
       clips,
       currentAnim: 'Idle',
+      posture: 'stand',
+      standUpTimer: 0,
       muzzleFlash,
       muzzleTimer: 0,
     };
@@ -141,7 +115,8 @@ export class BotVisualManager {
     dt: number,
     assets: BlenderAssetBundle,
     shadowsEnabled: boolean,
-    turnSpeedRad = 7.4
+    turnSpeedRad = 7.4,
+    maxAnisotropy = 4
   ): void {
     const maxStep = Math.max(2.0, turnSpeedRad) * dt;
     for (let i = 0; i + 7 < botData.length; i += 8) {
@@ -155,7 +130,7 @@ export class BotVisualManager {
       const hpOrDead = botData[i + 7];
 
       const isNew = !this.botRigs.has(id);
-      const rig = this.ensureBotRig(id, team, assets, shadowsEnabled);
+      const rig = this.ensureBotRig(id, team, assets, shadowsEnabled, maxAnisotropy);
 
       if (hpOrDead < -1.5) {
         if (rig.group.visible) rig.group.visible = false;
@@ -165,6 +140,8 @@ export class BotVisualManager {
       if (!rig.group.visible) {
         rig.group.visible = true;
         rig.group.rotation.y = targetYaw;
+        rig.posture = 'stand';
+        rig.standUpTimer = 0;
       }
       rig.group.position.set(x, y, z);
 
@@ -181,13 +158,42 @@ export class BotVisualManager {
         }
       }
 
-      const desiredClip =
+      // Determinar postura táctica del bot: cuerpo a tierra si está muy herido cubriéndose,
+      // agachado al abrir fuego sostenido o con vida media, y animación StandUp al levantarse.
+      let targetPosture: 'stand' | 'crouch' | 'prone' = 'stand';
+      if (state === 3) {
+        targetPosture = 'stand';
+      } else if (state === 2 && hpOrDead > 0 && hpOrDead < 30 && id % 2 === 0 && rig.clips['Prone']) {
+        targetPosture = 'prone';
+      } else if ((state === 2 || (state === 0 && hpOrDead > 0 && hpOrDead < 65)) && rig.clips['Crouch']) {
+        targetPosture = 'crouch';
+      }
+
+      if (rig.posture !== 'stand' && targetPosture === 'stand' && state !== 3 && rig.clips['StandUp']) {
+        rig.standUpTimer = 0.38;
+      }
+      rig.posture = targetPosture;
+      if (rig.standUpTimer > 0) {
+        rig.standUpTimer = Math.max(0, rig.standUpTimer - dt);
+      }
+
+      let desiredClip =
         state === 3 ? 'Death' : state === 2 ? 'Shoot' : state === 1 ? 'Run' : 'Idle';
 
+      if (state !== 3) {
+        if (rig.standUpTimer > 0 && rig.clips['StandUp']) {
+          desiredClip = 'StandUp';
+        } else if (targetPosture === 'prone' && rig.clips['Prone']) {
+          desiredClip = 'Prone';
+        } else if (targetPosture === 'crouch' && rig.clips['Crouch']) {
+          desiredClip = 'Crouch';
+        }
+      }
+
       if (rig.currentAnim !== desiredClip) {
-        rig.clips[rig.currentAnim]?.fadeOut(0.12);
+        rig.clips[rig.currentAnim]?.fadeOut(0.14);
         const nextAction = rig.clips[desiredClip] ?? rig.clips['Idle'];
-        nextAction?.reset().fadeIn(0.12).play();
+        nextAction?.reset().fadeIn(0.14).play();
         rig.currentAnim = desiredClip;
       }
 

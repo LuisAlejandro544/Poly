@@ -1,18 +1,14 @@
 /**
- * HUD táctico de combate en primera persona optimizado para móvil horizontal.
- * Mantiene >85% del visor central despejado y organiza:
- * - Radar/Minimapa real con coberturas y posiciones de bots en la esquina superior izquierda.
- * - Marcador de equipos Aliados vs Hostiles y reloj de partida arriba al centro.
- * - Franja compacta inferior central de Salud y Arma/Munición cuando los controles táctiles
- *   están activos, dejando libres ambas esquinas inferiores para los pulgares.
- * - Mira dinámica central, marcador de impacto (hitmarker) y anillo de recarga.
+ * HUD táctico de combate en primera persona optimizado para móvil horizontal y escritorio.
+ * Soporta armas extensibles cargadas desde Lua (`weaponOrder` / `weaponMeta`),
+ * retícula telescópica automática para rifles de francotirador (`adsFov <= 35`),
+ * e indicador de postura (DE PIE · AGACHADO · ACOSTADO).
  */
 
 import React, { useEffect, useState } from 'react';
 import { Pause, RotateCcw, Smartphone, Volume2, VolumeX } from 'lucide-react';
-import type { HudSnapshot, VirtualInputState } from '../game/types';
+import type { HudSnapshot, PlayerStance, VirtualInputState } from '../game/types';
 import { formatMatchClock } from '../game/rules';
-import type { WeaponId } from '../lua/luaRuntime';
 import collidersData from '../game/metropolitanoColliders.json';
 import { TouchControls } from './TouchControls';
 import { soundEngine } from '../audio/soundEngine';
@@ -31,6 +27,12 @@ const StaticMinimapGeometry = React.memo(() => (
     ))}
   </>
 ));
+
+const STANCE_LABELS: Record<PlayerStance, string> = {
+  stand: 'DE PIE',
+  crouch: 'AGACHADO',
+  prone: 'ACOSTADO',
+};
 
 interface PlayingHUDProps {
   hud: HudSnapshot;
@@ -54,7 +56,6 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
   const [muted, setMuted] = useState(soundEngine.isMuted());
   const [ghostHp, setGhostHp] = useState(hud.hp);
 
-  // Barra fantasma retardada al recibir daño
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setGhostHp(hud.hp);
@@ -62,11 +63,44 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
     return () => window.clearTimeout(timer);
   }, [hud.hp]);
 
-  const activeAmmo = hud.weapons[hud.activeWeapon];
+  const activeAmmo = hud.weapons[hud.activeWeapon] ?? { mag: 0, reserve: 0 };
+  const activeMeta = hud.weaponMeta[hud.activeWeapon];
+  const weaponLabel = activeMeta
+    ? `${activeMeta.name} · ${activeMeta.category.split('·').pop()?.trim() ?? ''}`
+    : hud.activeWeapon.toUpperCase();
+  const isSniperScoped = hud.alive && hud.ads && (activeMeta?.adsFov ?? 54) <= 35;
   const gapPx = Math.round(5 + hud.crosshairSpread * 420);
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none select-none">
+      {/* Mira telescópica 10x cuando se apunta con francotirador */}
+      {isSniperScoped && (
+        <div
+          className="fixed inset-0 pointer-events-none flex items-center justify-center"
+          style={{
+            background:
+              'radial-gradient(circle at center, transparent 27%, rgba(6,9,13,0.94) 31%, rgba(3,5,8,0.99) 62%)',
+          }}
+        >
+          <svg viewBox="0 0 200 200" className="w-[62vmin] h-[62vmin]" aria-hidden="true">
+            <circle cx="100" cy="100" r="92" fill="none" stroke="rgba(226,232,240,0.5)" strokeWidth="0.9" />
+            <line x1="8" y1="100" x2="88" y2="100" stroke="rgba(241,245,249,0.8)" strokeWidth="0.7" />
+            <line x1="112" y1="100" x2="192" y2="100" stroke="rgba(241,245,249,0.8)" strokeWidth="0.7" />
+            <line x1="100" y1="8" x2="100" y2="88" stroke="rgba(241,245,249,0.8)" strokeWidth="0.7" />
+            <line x1="100" y1="112" x2="100" y2="192" stroke="rgba(241,245,249,0.8)" strokeWidth="0.7" />
+            <line x1="88" y1="100" x2="112" y2="100" stroke="rgba(245,158,11,0.75)" strokeWidth="0.55" />
+            <line x1="100" y1="88" x2="100" y2="112" stroke="rgba(245,158,11,0.75)" strokeWidth="0.55" />
+            <circle cx="100" cy="100" r="1.4" fill="#ef4444" />
+            {[74, 82, 118, 126].map((p) => (
+              <React.Fragment key={p}>
+                <line x1={p} y1="97.5" x2={p} y2="102.5" stroke="rgba(241,245,249,0.8)" strokeWidth="0.65" />
+                <line x1="97.5" y1={p} x2="102.5" y2={p} stroke="rgba(241,245,249,0.8)" strokeWidth="0.65" />
+              </React.Fragment>
+            ))}
+          </svg>
+        </div>
+      )}
+
       {/* Viñeta roja periférica al recibir impacto o poca vida */}
       {(hud.damageFlash > 0.05 || hud.hp < 30) && (
         <div
@@ -96,7 +130,6 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
                 />
               )
           )}
-          {/* Jugador y dirección de mirada */}
           <g
             transform={`translate(${hud.playerX}, ${hud.playerZ}) rotate(${
               (-hud.playerYaw * 180) / Math.PI
@@ -196,7 +229,6 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
           </button>
         </div>
 
-        {/* Feed de bajas */}
         <div className="hidden sm:flex flex-col items-end gap-1 mt-0.5">
           {hud.killFeed.map((item) => (
             <div
@@ -219,7 +251,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
       {/* Centro Exacto (0,0): Mira Táctica, Hitmarker y Progreso de Recarga */}
       {hud.alive && (
         <div className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-          {!hud.ads && (
+          {!hud.ads && !hud.switchingWeapon && (
             <div className="relative w-1 h-1">
               <div className="w-1 h-1 bg-amber-300/90 rounded-full -translate-x-1/2 -translate-y-1/2" />
               <div
@@ -241,7 +273,6 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
             </div>
           )}
 
-          {/* Hitmarker en X al impactar un bot */}
           {hud.hitmarkerKind !== 'none' && (
             <svg
               viewBox="0 0 32 32"
@@ -261,7 +292,6 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
             </svg>
           )}
 
-          {/* Indicador circular de recarga */}
           {hud.reloading && (
             <div className="absolute left-0 top-7 -translate-x-1/2 flex flex-col items-center">
               <svg viewBox="0 0 36 36" className="w-8 h-8 -rotate-90">
@@ -303,11 +333,13 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
       )}
 
       {showTouchControls ? (
-        /* En móvil táctil: Salud y Munición agrupadas abajo al centro para liberar ambas esquinas */
+        /* En móvil táctil: Salud, Postura y Munición agrupadas abajo al centro */
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-stretch gap-2">
-          <div className="engine-panel-tight px-3 py-1.5 w-36 sm:w-40 flex flex-col justify-center">
-            <div className="flex items-baseline justify-between">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Salud</span>
+          <div className="engine-panel-tight px-3 py-1.5 w-36 sm:w-44 flex flex-col justify-center">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                {STANCE_LABELS[hud.stance]}
+              </span>
               <span
                 className={`font-mono-tabular text-xl font-extrabold leading-none ${
                   hud.hp <= 30 ? 'text-red-400' : 'text-slate-100'
@@ -328,9 +360,9 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
             </div>
           </div>
 
-          <div className="engine-panel-tight px-3 py-1.5 text-right min-w-[132px] flex flex-col justify-center">
-            <div className="text-[10px] font-bold text-amber-400 uppercase tracking-wider leading-none">
-              {hud.activeWeapon === 'ak47' ? 'AK-47 · 7.62mm' : 'GLOCK 18 · 9mm'}
+          <div className="engine-panel-tight px-3 py-1.5 text-right min-w-[144px] flex flex-col justify-center">
+            <div className="text-[10px] font-bold text-amber-400 uppercase tracking-wider leading-none truncate max-w-[160px]">
+              {weaponLabel}
             </div>
             <div className="font-mono-tabular leading-none mt-1">
               <span
@@ -346,10 +378,11 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
         </div>
       ) : (
         <>
-          {/* Sin controles táctiles: Salud abajo izquierda y Arma abajo derecha (sin pistas de teclado) */}
-          <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 engine-panel-tight px-4 py-2.5 w-48 sm:w-56">
+          <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 engine-panel-tight px-4 py-2.5 w-52 sm:w-60">
             <div className="flex items-baseline justify-between">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Salud</span>
+              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                Salud · <span className="text-amber-400">{STANCE_LABELS[hud.stance]}</span>
+              </span>
               <span
                 className={`font-mono-tabular text-2xl font-extrabold leading-none ${
                   hud.hp <= 30 ? 'text-red-400' : 'text-slate-100'
@@ -371,9 +404,10 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
           </div>
 
           <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 flex flex-col items-end gap-1.5">
-            <div className="pointer-events-auto flex items-center gap-1.5">
-              {(['ak47', 'glock18'] as WeaponId[]).map((id) => {
+            <div className="pointer-events-auto flex flex-wrap justify-end items-center gap-1.5">
+              {hud.weaponOrder.map((id) => {
                 const active = hud.activeWeapon === id;
+                const label = hud.weaponMeta[id]?.name ?? id.toUpperCase();
                 return (
                   <button
                     key={id}
@@ -387,15 +421,15 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
                       active ? 'engine-btn-primary' : 'engine-btn text-slate-300'
                     }`}
                   >
-                    {id === 'ak47' ? 'AK-47' : 'GLOCK 18'}
+                    {label}
                   </button>
                 );
               })}
             </div>
 
-            <div className="engine-panel-tight px-3.5 py-2 text-right min-w-[148px] sm:min-w-[164px]">
+            <div className="engine-panel-tight px-3.5 py-2 text-right min-w-[164px] sm:min-w-[184px]">
               <div className="text-[10px] sm:text-[11px] font-bold text-amber-400 uppercase tracking-wider">
-                {hud.activeWeapon === 'ak47' ? 'AK-47 · 7.62mm' : 'GLOCK 18 · 9mm'}
+                {weaponLabel}
               </div>
               <div className="font-mono-tabular leading-none mt-1">
                 <span
@@ -412,10 +446,12 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
         </>
       )}
 
-      {/* Controles táctiles horizontales */}
       {showTouchControls && (
         <TouchControls
           activeWeapon={hud.activeWeapon}
+          weaponOrder={hud.weaponOrder}
+          weaponMeta={hud.weaponMeta}
+          stance={hud.stance}
           adsActive={hud.ads}
           onVirtualInput={onVirtualInput}
           onLookDelta={onLookDelta}

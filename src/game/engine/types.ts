@@ -21,6 +21,8 @@ export interface BotInstanceRig {
   mixer: THREE.AnimationMixer;
   clips: Record<string, THREE.AnimationAction>;
   currentAnim: string;
+  posture: 'stand' | 'crouch' | 'prone';
+  standUpTimer: number;
   muzzleFlash: THREE.Group;
   muzzleTimer: number;
 }

@@ -222,7 +222,8 @@ export const AlphaRawTab: React.FC<AlphaRawTabProps> = ({
           className="mt-0.5 w-4 h-4 accent-sky-400"
         />
         <span className="text-xs sm:text-sm text-slate-300">
-          Mantener activos los archivos descargados desde GitHub Raw al abrir la aplicación.
+          Activar Alpha Raw al iniciar: descarga automáticamente los últimos scripts Lua y colisiones desde
+          GitHub Raw antes de iniciar la app.
         </span>
       </label>
 

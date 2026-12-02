@@ -1,13 +1,13 @@
 /**
- * Gestor de modelos 3D de armas en primera persona y vitrina de Armería.
- * Construye los rigs desde los .glb de Blender con AnimationMixer, clips NLA
- * (Idle, Fire, Reload, Draw), puntos de boca/expulsión y fogonazos.
+ * Gestor extensible de modelos 3D de armas en primera persona y vitrina de Armería.
+ * Construye dinámicamente los rigs para cualquier arma declarada en `weapons.lua`,
+ * con AnimationMixer, clips NLA (Idle, Fire, Reload, Draw, Holster), boca y fogonazos.
  */
 
 import * as THREE from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { cloneBlenderObject, type BlenderAssetBundle } from '../blenderAssetLoader';
-import type { WeaponId } from '../../lua/luaRuntime';
+import { sortWeaponOrder, type WeaponId, type WeaponSpec } from '../../lua/luaRuntime';
 import type { WeaponInstanceRig } from './types';
 import type { VfxPoolManager } from './vfxPool';
 import { enhanceWeaponPbrVisuals } from './pbrMaterialEnhancer';
@@ -44,6 +44,9 @@ export function createWeaponRigFromGltf(
     const action = mixer.clipAction(clip);
     if (clip.name === 'Idle') {
       action.loop = THREE.LoopRepeat;
+    } else if (clip.name === 'Holster') {
+      action.loop = THREE.LoopOnce;
+      action.clampWhenFinished = true;
     } else {
       action.loop = THREE.LoopOnce;
       action.clampWhenFinished = false;
@@ -62,49 +65,63 @@ export function createWeaponRigFromGltf(
   };
 }
 
+function resolveGltfForWeapon(assets: BlenderAssetBundle, spec: WeaponSpec): GLTF | null {
+  if (assets.weaponsByUrl[spec.modelUrl]) {
+    return assets.weaponsByUrl[spec.modelUrl];
+  }
+  const firstLoaded = Object.values(assets.weaponsByUrl)[0];
+  return firstLoaded ?? null;
+}
+
 export function buildFirstPersonWeaponRigs(
   assets: BlenderAssetBundle,
+  weaponsSpec: Record<WeaponId, WeaponSpec>,
   weaponAnchor: THREE.Group,
   vfx: VfxPoolManager,
   maxAnisotropy = 4
-): Partial<Record<WeaponId, WeaponInstanceRig>> {
-  const akRig = createWeaponRigFromGltf(assets.ak47, vfx, 'ak47', maxAnisotropy, false);
-  const g18Rig = createWeaponRigFromGltf(assets.glock18, vfx, 'glock18', maxAnisotropy, false);
+): Record<WeaponId, WeaponInstanceRig> {
+  const orderedIds = sortWeaponOrder(weaponsSpec);
+  const rigs: Record<WeaponId, WeaponInstanceRig> = {};
 
-  weaponAnchor.add(akRig.group, g18Rig.group);
-  akRig.group.visible = true;
-  g18Rig.group.visible = false;
+  orderedIds.forEach((id, idx) => {
+    const spec = weaponsSpec[id];
+    const gltf = resolveGltfForWeapon(assets, spec);
+    if (!gltf) return;
+    const rig = createWeaponRigFromGltf(gltf, vfx, id, maxAnisotropy, false);
+    weaponAnchor.add(rig.group);
+    rig.group.visible = idx === 0;
+    rigs[id] = rig;
+  });
 
-  return {
-    ak47: akRig,
-    glock18: g18Rig,
-  };
+  return rigs;
 }
 
 export function buildArmoryShowcaseRigs(
   assets: BlenderAssetBundle,
+  weaponsSpec: Record<WeaponId, WeaponSpec>,
   armoryRig: THREE.Group,
   vfx: VfxPoolManager,
   maxAnisotropy = 4
-): Partial<Record<WeaponId, WeaponInstanceRig>> {
-  const ak = createWeaponRigFromGltf(assets.ak47, vfx, 'ak47', maxAnisotropy, true);
-  const g18 = createWeaponRigFromGltf(assets.glock18, vfx, 'glock18', maxAnisotropy, true);
+): Record<WeaponId, WeaponInstanceRig> {
+  const orderedIds = sortWeaponOrder(weaponsSpec);
+  const rigs: Record<WeaponId, WeaponInstanceRig> = {};
 
-  // Ocultar brazos en la vitrina de armería para inspeccionar el arma completa
-  for (const rig of [ak, g18]) {
+  orderedIds.forEach((id, idx) => {
+    const spec = weaponsSpec[id];
+    const gltf = resolveGltfForWeapon(assets, spec);
+    if (!gltf) return;
+    const rig = createWeaponRigFromGltf(gltf, vfx, id, maxAnisotropy, true);
+
     ['LeftArm', 'RightArm', 'LeftSleeve', 'RightSleeve'].forEach((n) => {
       const obj = rig.group.getObjectByName(n);
       if (obj) obj.visible = false;
     });
-  }
-  g18.group.scale.setScalar(1.65);
-  ak.group.scale.setScalar(1.15);
 
-  armoryRig.add(ak.group, g18.group);
-  g18.group.visible = false;
+    rig.group.scale.setScalar(spec.armoryScale || 1.4);
+    armoryRig.add(rig.group);
+    rig.group.visible = idx === 0;
+    rigs[id] = rig;
+  });
 
-  return {
-    ak47: ak,
-    glock18: g18,
-  };
+  return rigs;
 }

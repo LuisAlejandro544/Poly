@@ -2,12 +2,11 @@
  * Mejora procedural de materiales PBR, UVs proyectadas y variación cromática en tiempo de carga.
  *
  * Lógica y propósito:
- * - Los modelos .glb exportados desde Blender (`metropolitano.glb`, `pistol_9mm.glb`, `rifle_762.glb`)
- *   vienen sin coordenadas UV y con materiales planos oscuros/grises por malla combinada.
- * - Este módulo genera UVs triplanares (Box Projection) una sola vez al cargar, fabrica texturas
- *   procedurales CanvasTexture en sRGB (hormigón urbano, asfalto, chapa vehicular, acero cepillado,
- *   polímero punteado y lona), y aplica colores por vértice (Vertex Colors) para dar identidad visual
- *   propia a cada carro, cada edificio, las barreras New Jersey y un acabado bitono realista a la Glock 18.
+ * - Genera UVs triplanares (Box Projection) una sola vez al cargar.
+ * - Fabrica texturas procedurales en sRGB (hormigón, asfalto, chapa, acero cepillado,
+ *   polímero punteado, camuflaje táctico militar aliado/hostil y tejido cordura/kevlar).
+ * - Aplica pieles reales de soldado táctico en tercera persona y acabados PBR para todas las armas
+ *   (AK-47, MP40, AWM .338, Glock 18 y futuras armas cargadas desde Lua).
  */
 
 import * as THREE from 'three';
@@ -21,9 +20,13 @@ interface SharedTextures {
   sandbag: THREE.CanvasTexture;
   polymerStipple: THREE.CanvasTexture;
   brushedSteel: THREE.CanvasTexture;
+  camoAlly: THREE.CanvasTexture;
+  camoHostile: THREE.CanvasTexture;
+  kevlarCordura: THREE.CanvasTexture;
 }
 
 let cachedTextures: SharedTextures | null = null;
+const sharedSoldierTeamMats = new Map<string, THREE.MeshStandardMaterial>();
 
 function makeDeterministicRng(seed: number): () => number {
   let s = seed >>> 0;
@@ -56,6 +59,51 @@ function buildCanvasTexture(
   return tex;
 }
 
+function buildCamoTexture(
+  seed: number,
+  palette: [string, string, string, string],
+  anisotropy: number
+): THREE.CanvasTexture {
+  return buildCanvasTexture(
+    256,
+    (ctx, s) => {
+      const rand = makeDeterministicRng(seed);
+      ctx.fillStyle = palette[0];
+      ctx.fillRect(0, 0, s, s);
+
+      // Manchas tácticas tipo woodland/multicam digital
+      for (let i = 0; i < 160; i++) {
+        ctx.fillStyle = palette[1 + Math.floor(rand() * 3)];
+        const x = rand() * s;
+        const y = rand() * s;
+        const w = 10 + rand() * 34;
+        const h = 8 + rand() * 24;
+        ctx.fillRect(x, y, w, h);
+      }
+
+      // Micro-pixeles digitales y trama ripstop
+      for (let i = 0; i < 550; i++) {
+        ctx.fillStyle = palette[Math.floor(rand() * 4)];
+        ctx.fillRect(Math.floor(rand() * 64) * 4, Math.floor(rand() * 64) * 4, 4, 4);
+      }
+      ctx.strokeStyle = 'rgba(0,0,0,0.09)';
+      ctx.lineWidth = 1;
+      for (let g = 0; g < s; g += 8) {
+        ctx.beginPath();
+        ctx.moveTo(0, g);
+        ctx.lineTo(s, g);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(g, 0);
+        ctx.lineTo(g, s);
+        ctx.stroke();
+      }
+    },
+    1,
+    anisotropy
+  );
+}
+
 export function getSharedPbrTextures(maxAnisotropy: number): SharedTextures {
   return getSharedTextures(maxAnisotropy);
 }
@@ -64,7 +112,6 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
   if (cachedTextures) return cachedTextures;
   const aniso = Math.max(1, Math.min(4, maxAnisotropy));
 
-  // Hormigón urbano arquitectónico con juntas sutiles de encofrado y grano fino mineral
   const concrete = buildCanvasTexture(
     256,
     (ctx, s) => {
@@ -96,7 +143,6 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     aniso
   );
 
-  // Asfalto granulado con desgaste vial
   const asphalt = buildCanvasTexture(
     256,
     (ctx, s) => {
@@ -129,7 +175,6 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     aniso
   );
 
-  // Pintura automotriz metálica con ligero polvo urbano y micro-desgaste fino
   const carPaint = buildCanvasTexture(
     128,
     (ctx, s) => {
@@ -158,7 +203,6 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     aniso
   );
 
-  // Chapa acanalada de contenedores
   const corrugated = buildCanvasTexture(
     128,
     (ctx, s) => {
@@ -177,7 +221,6 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     aniso
   );
 
-  // Tejido de sacos de arena
   const sandbag = buildCanvasTexture(
     128,
     (ctx, s) => {
@@ -205,7 +248,6 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     aniso
   );
 
-  // Polímero táctico de grano fino para empuñadura y armazón de Glock 18
   const polymerStipple = buildCanvasTexture(
     128,
     (ctx, s) => {
@@ -224,7 +266,6 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     aniso
   );
 
-  // Acero mecanizado cepillado para correderas y receptores
   const brushedSteel = buildCanvasTexture(
     128,
     (ctx, s) => {
@@ -241,6 +282,34 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     aniso
   );
 
+  // Uniforme camuflado urbano/bosque para escuadrón aliado
+  const camoAlly = buildCamoTexture(707, ['#3a493c', '#293530', '#4f614d', '#647364'], aniso);
+  // Uniforme camuflado árido/táctico oscuro para fuerza hostil
+  const camoHostile = buildCamoTexture(808, ['#574636', '#352c24', '#725c46', '#28231f'], aniso);
+
+  // Tejido balístico Cordura / cintas MOLLE para chalecos y cascos
+  const kevlarCordura = buildCanvasTexture(
+    128,
+    (ctx, s) => {
+      const rand = makeDeterministicRng(909);
+      ctx.fillStyle = '#d6d9dc';
+      ctx.fillRect(0, 0, s, s);
+      for (let y = 0; y < s; y += 4) {
+        for (let x = 0; x < s; x += 4) {
+          const v = Math.floor(204 + (rand() - 0.5) * 30);
+          ctx.fillStyle = `rgb(${v},${v},${v})`;
+          ctx.fillRect(x, y, 3, 3);
+        }
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      for (let y = 12; y < s; y += 24) {
+        ctx.fillRect(0, y, s, 5);
+      }
+    },
+    1,
+    aniso
+  );
+
   cachedTextures = {
     concrete,
     asphalt,
@@ -249,14 +318,13 @@ function getSharedTextures(maxAnisotropy: number): SharedTextures {
     sandbag,
     polymerStipple,
     brushedSteel,
+    camoAlly,
+    camoHostile,
+    kevlarCordura,
   };
   return cachedTextures;
 }
 
-/**
- * Genera coordenadas UV por proyección ortogonal (Box Projection) a partir de posición y normal
- * para mallas exportadas sin UV desde Blender.
- */
 function ensureBoxProjectedUvs(geometry: THREE.BufferGeometry, uvScale: number): void {
   if (geometry.getAttribute('uv')) return;
   const pos = geometry.getAttribute('position');
@@ -305,18 +373,16 @@ function applyCarVertexColors(geometry: THREE.BufferGeometry): void {
     const vy = pos.getY(i);
     const vz = pos.getZ(i);
 
-    // Cada vehículo abandonado ocupa una región distinta de Metropolitano
     if (vx < 0 && vz > 4) {
-      c.setHex(0xb23a2c); // Sedán rojo óxido
+      c.setHex(0xb23a2c);
     } else if (vx > 0 && vz < -4) {
-      c.setHex(0xd4962a); // Taxi urbano ocre desgastado
+      c.setHex(0xd4962a);
     } else if (vx < -15) {
-      c.setHex(0x3a648a); // Vehículo azul acero
+      c.setHex(0x3a648a);
     } else {
-      c.setHex(0x3d7359); // Vehículo verde petróleo desgastado
+      c.setHex(0x3d7359);
     }
 
-    // Sombra/hollín natural en bajos y pasos de rueda, más limpio en capó y techo
     const heightFactor = vy < 0.48 ? 0.58 : vy > 1.05 ? 1.06 : 0.92;
     c.multiplyScalar(heightFactor);
 
@@ -345,37 +411,28 @@ function applyConcreteStructureVertexColors(geometry: THREE.BufferGeometry): voi
     const isMetroCenter = Math.abs(vx) < 7.5 && Math.abs(vz) < 6.5 && vy < 6.0;
 
     if (isSkyline) {
-      // Rascacielos del horizonte con tonos urbanos diferenciados
       if (vx < 0 && vz < 0) c.setHex(0x4b5c6e);
       else if (vx >= 0 && vz < 0) c.setHex(0x5b5568);
       else if (vx < 0 && vz >= 0) c.setHex(0x53665e);
       else c.setHex(0x475563);
     } else if (isPerimeter) {
-      // Muros perimetrales industriales con franja de advertencia en el borde superior
       c.setHex(vy > 2.75 ? 0x8f6e44 : 0x626a75);
     } else if (isBarrier) {
-      // Barreras New Jersey con franja superior ámbar de alta visibilidad
       c.setHex(vy > 0.88 ? 0xd99b26 : 0x9fa5ad);
     } else if (isMetroCenter) {
-      // Pabellón central del Metro en piedra arquitectónica clara
       c.setHex(vy > 3.9 ? 0x5c6978 : 0xaab0b8);
     } else if (vx < -14 && vz > 6) {
-      // Edificio suroeste: terracota / ladrillo urbano
       c.setHex(0xab6c52);
     } else if (vx > 14 && vz > 6) {
-      // Edificio sureste: ocre / arenisca cálida
       c.setHex(0xb89c6a);
     } else if (vx < -14 && vz < -6) {
-      // Edificio noroeste: hormigón azul pizarra
       c.setHex(0x637d96);
     } else if (vx > 14 && vz < -6) {
-      // Edificio noreste: estuco verde oliva grisáceo
       c.setHex(0x708568);
     } else {
       c.setHex(0x948e84);
     }
 
-    // Suciedad y oclusión ambiental sutil en la base junto al suelo
     const groundGrime = vy < 0.75 ? 0.78 + (Math.max(0, vy) / 0.75) * 0.22 : 1.0;
     c.multiplyScalar(groundGrime);
 
@@ -387,10 +444,6 @@ function applyConcreteStructureVertexColors(geometry: THREE.BufferGeometry): voi
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 }
 
-/**
- * Enriquece los materiales, UVs y colores por vértice de todo el mapa Metropolitano
- * para que paredes, carros, barreras, contenedores y suelo tengan color real y reaccionen al cielo.
- */
 export function enhanceMapPbrVisuals(mapRoot: THREE.Object3D, maxAnisotropy: number): void {
   const tex = getSharedTextures(maxAnisotropy);
 
@@ -473,7 +526,7 @@ export function enhanceMapPbrVisuals(mapRoot: THREE.Object3D, maxAnisotropy: num
         mat.color.setHex(0xa83b28);
         mat.map = tex.corrugated;
         mat.metalness = 0.52;
-        mat.roughness = 0.50;
+        mat.roughness = 0.5;
         mat.envMapIntensity = 1.2;
         mat.needsUpdate = true;
         break;
@@ -507,8 +560,101 @@ export function enhanceMapPbrVisuals(mapRoot: THREE.Object3D, maxAnisotropy: num
 }
 
 /**
- * Mejora los materiales PBR y el contraste cromático de las armas (Glock 18 y AK-47)
- * para que reaccionen vivamente a la iluminación del cielo y a las sombras del entorno.
+ * Aplica pieles tácticas reales (uniforme camuflado, chaleco Cordura/MOLLE, casco,
+ * rostro con pasamontañas y equipo militar) al modelo articulado del soldado.
+ */
+export function enhanceSoldierBotVisuals(
+  botRoot: THREE.Object3D,
+  team: 0 | 1,
+  shadowsEnabled: boolean,
+  maxAnisotropy = 4
+): void {
+  const tex = getSharedTextures(maxAnisotropy);
+
+  botRoot.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    mesh.castShadow = shadowsEnabled;
+    mesh.receiveShadow = true;
+
+    const orig = mesh.material as THREE.MeshStandardMaterial;
+    if (!orig) return;
+
+    ensureBoxProjectedUvs(mesh.geometry, 2.2);
+    const matName = orig.name || mesh.name;
+    const key = `${team}:${matName}`;
+    let mat = sharedSoldierTeamMats.get(key);
+
+    if (!mat) {
+      if (matName.includes('UniformMat')) {
+        mat = new THREE.MeshStandardMaterial({
+          name: `${matName}_TacticalCamo`,
+          color: 0xffffff,
+          map: team === 0 ? tex.camoAlly : tex.camoHostile,
+          metalness: 0.02,
+          roughness: 0.86,
+          envMapIntensity: 0.68,
+        });
+      } else if (matName.includes('ArmorMat')) {
+        mat = new THREE.MeshStandardMaterial({
+          name: `${matName}_PlateCarrier`,
+          color: team === 0 ? 0x3b4d44 : 0x4b3a30,
+          map: tex.kevlarCordura,
+          metalness: 0.08,
+          roughness: 0.72,
+          envMapIntensity: 0.78,
+        });
+      } else if (matName.includes('GearMat')) {
+        mat = new THREE.MeshStandardMaterial({
+          name: `${matName}_Gear`,
+          color: 0x1e2226,
+          map: tex.polymerStipple,
+          metalness: 0.14,
+          roughness: 0.78,
+          envMapIntensity: 0.7,
+        });
+      } else if (matName.includes('SkinMat')) {
+        mat = new THREE.MeshStandardMaterial({
+          name: 'SkinMat_Tactical',
+          color: 0xc28e70,
+          metalness: 0.0,
+          roughness: 0.68,
+          envMapIntensity: 0.48,
+        });
+      } else if (matName.includes('VisorMat')) {
+        const visorTint = team === 0 ? 0x38bdf8 : 0xef4444;
+        mat = new THREE.MeshStandardMaterial({
+          name: `${matName}_Visor`,
+          color: visorTint,
+          emissive: visorTint,
+          emissiveIntensity: 0.45,
+          metalness: 0.85,
+          roughness: 0.16,
+          envMapIntensity: 1.4,
+        });
+      } else if (matName.includes('BotGunMat')) {
+        mat = new THREE.MeshStandardMaterial({
+          name: `${matName}_Steel`,
+          color: 0x24282e,
+          map: tex.brushedSteel,
+          metalness: 0.86,
+          roughness: 0.32,
+          envMapIntensity: 1.25,
+        });
+      } else {
+        mat = orig.clone();
+        mat.envMapIntensity = 0.82;
+      }
+      sharedSoldierTeamMats.set(key, mat);
+    }
+
+    mesh.material = mat;
+  });
+}
+
+/**
+ * Mejora los materiales PBR y el contraste cromático de cualquier arma
+ * (Glock 18, AK-47, MP40, AWM .338 o futuras armas agregadas en Lua).
  */
 export function enhanceWeaponPbrVisuals(
   weaponGroup: THREE.Object3D,
@@ -528,7 +674,7 @@ export function enhanceWeaponPbrVisuals(
         case 'Frame': {
           ensureBoxProjectedUvs(mesh.geometry, 12.0);
           mesh.material = new THREE.MeshStandardMaterial({
-            color: 0xa68352, // Polímero táctico Coyote Tan / FDE
+            color: 0xa68352,
             map: tex.polymerStipple,
             metalness: 0.06,
             roughness: 0.66,
@@ -539,7 +685,7 @@ export function enhanceWeaponPbrVisuals(
         case 'Slide': {
           ensureBoxProjectedUvs(mesh.geometry, 8.0);
           mesh.material = new THREE.MeshStandardMaterial({
-            color: 0x222b38, // Acero nitridado azul-negro que refleja el cielo
+            color: 0x222b38,
             map: tex.brushedSteel,
             metalness: 0.86,
             roughness: 0.22,
@@ -550,7 +696,7 @@ export function enhanceWeaponPbrVisuals(
         case 'Barrel': {
           ensureBoxProjectedUvs(mesh.geometry, 10.0);
           mesh.material = new THREE.MeshStandardMaterial({
-            color: 0xd19c42, // Cañón acabado bronce titanio (TiN)
+            color: 0xd19c42,
             map: tex.brushedSteel,
             metalness: 0.92,
             roughness: 0.18,
@@ -560,7 +706,7 @@ export function enhanceWeaponPbrVisuals(
         }
         case 'Trigger': {
           mesh.material = new THREE.MeshStandardMaterial({
-            color: 0xd14424, // Gatillo táctico anodizado rojo-naranja
+            color: 0xd14424,
             metalness: 0.36,
             roughness: 0.36,
             envMapIntensity: 1.1,
@@ -569,7 +715,7 @@ export function enhanceWeaponPbrVisuals(
         }
         case 'Magazine': {
           mesh.material = new THREE.MeshStandardMaterial({
-            color: 0x1d2128, // Cargador polímero carbón oscuro para contraste bitono
+            color: 0x1d2128,
             metalness: 0.12,
             roughness: 0.62,
             envMapIntensity: 0.85,
@@ -593,7 +739,6 @@ export function enhanceWeaponPbrVisuals(
       return;
     }
 
-    // AK-47: potenciar respuesta metálica al cielo y maderas cálidas
     if (weaponId === 'ak47') {
       if (mesh.name === 'Receiver' || mesh.name === 'BarrelAssembly' || mesh.name === 'Magazine') {
         ensureBoxProjectedUvs(mesh.geometry, 7.0);
@@ -606,6 +751,61 @@ export function enhanceWeaponPbrVisuals(
       } else {
         existing.envMapIntensity = 0.9;
       }
+      return;
     }
+
+    if (weaponId === 'awm') {
+      if (mesh.name === 'Chassis') {
+        ensureBoxProjectedUvs(mesh.geometry, 8.0);
+        existing.color.setHex(0x4b5c34);
+        existing.map = tex.polymerStipple;
+        existing.roughness = 0.62;
+        existing.metalness = 0.08;
+        existing.envMapIntensity = 0.92;
+        existing.needsUpdate = true;
+      } else if (mesh.name === 'ScopeLens') {
+        existing.metalness = 0.94;
+        existing.roughness = 0.06;
+        existing.envMapIntensity = 1.8;
+      } else if (mesh.name === 'Receiver' || mesh.name === 'BarrelAssembly' || mesh.name === 'BoltCarrier' || mesh.name === 'Magazine' || mesh.name === 'Scope') {
+        ensureBoxProjectedUvs(mesh.geometry, 7.5);
+        existing.map = tex.brushedSteel;
+        existing.envMapIntensity = mesh.name === 'BoltCarrier' ? 1.65 : 1.32;
+        existing.needsUpdate = true;
+      } else {
+        existing.envMapIntensity = 0.9;
+      }
+      return;
+    }
+
+    if (weaponId === 'mp40') {
+      if (mesh.name === 'BakeliteFrame') {
+        ensureBoxProjectedUvs(mesh.geometry, 9.0);
+        existing.color.setHex(0x692f1b);
+        existing.map = tex.polymerStipple;
+        existing.roughness = 0.44;
+        existing.envMapIntensity = 0.95;
+        existing.needsUpdate = true;
+      } else if (mesh.name === 'Receiver' || mesh.name === 'BarrelAssembly' || mesh.name === 'BoltCarrier' || mesh.name === 'Magazine') {
+        ensureBoxProjectedUvs(mesh.geometry, 7.5);
+        existing.map = tex.brushedSteel;
+        existing.envMapIntensity = 1.38;
+        existing.needsUpdate = true;
+      } else {
+        existing.envMapIntensity = 0.9;
+      }
+      return;
+    }
+
+    // Mejora genérica automática para futuras armas definidas desde Lua
+    ensureBoxProjectedUvs(mesh.geometry, 7.0);
+    if (existing.metalness > 0.45) {
+      existing.map = existing.map ?? tex.brushedSteel;
+      existing.envMapIntensity = 1.35;
+    } else {
+      existing.map = existing.map ?? tex.polymerStipple;
+      existing.envMapIntensity = 0.92;
+    }
+    existing.needsUpdate = true;
   });
 }

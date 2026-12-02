@@ -194,6 +194,9 @@ export default function App() {
 
   const luaRuntime = engineRef.current?.getLuaRuntime();
   const weaponsSpec = luaRuntime?.weapons ?? FALLBACK_WEAPONS;
+  const resolvedArmoryWeapon = weaponsSpec[armoryWeapon]
+    ? armoryWeapon
+    : Object.keys(weaponsSpec)[0] ?? 'ak47';
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-slate-950">
@@ -236,7 +239,7 @@ export default function App() {
 
       {screenState === 'armory' && (
         <ArmoryScreen
-          selectedWeapon={armoryWeapon}
+          selectedWeapon={resolvedArmoryWeapon}
           weapons={weaponsSpec}
           onSelectWeapon={(id) => {
             setArmoryWeapon(id);

@@ -1,8 +1,9 @@
 /**
  * Gestor de descargas experimentales desde GitHub Releases (Pre-release `alpha-latest`).
  * Permite descargar binarios compilados por GitHub Actions (`tactical_core_bg.wasm`,
- * modelos `.glb` y audios `.ogg`) desde `https://github.com/LuisAlejandro544/Poly/releases/tag/alpha-latest`,
- * validando cabeceras binarias y persistiendo en disco nativo (Tauri v2 APK) o IndexedDB web.
+ * bundle React `alpha-app.js/css`, scripts Lua, modelos `.glb` y audios `.ogg`) desde
+ * `https://github.com/LuisAlejandro544/Poly/releases/tag/alpha-latest`,
+ * validando cabeceras y persistiendo en disco nativo (Tauri v2 APK) o IndexedDB web.
  */
 
 import {
@@ -57,6 +58,17 @@ export interface AlphaReleaseProgress {
   completed: number;
   total: number;
   currentFile: string;
+}
+
+export interface AlphaPreBootSyncReport {
+  checked: boolean;
+  downloadedCount: number;
+  skippedCount: number;
+  wasmChanged: boolean;
+  webChanged: boolean;
+  scriptsChanged: boolean;
+  commitSha: string | null;
+  warning: string | null;
 }
 
 const DEFAULT_STATE: AlphaReleaseState = {
@@ -120,7 +132,7 @@ export function hasAndroidNativeHttpBridge(): boolean {
   return Boolean(win.MetropolitanoNativeHttp && typeof win.MetropolitanoNativeHttp.fetchBase64 === 'function');
 }
 
-async function fetchUrlBytes(url: string): Promise<Uint8Array> {
+async function fetchUrlBytes(url: string, timeoutMs = 45000): Promise<Uint8Array> {
   if (!isAllowedGithubReleaseUrl(url)) {
     throw new Error(`URL bloqueada por política Alpha Release: ${url}`);
   }
@@ -133,19 +145,23 @@ async function fetchUrlBytes(url: string): Promise<Uint8Array> {
       const timer = window.setTimeout(() => {
         pendingNativeHttp.delete(requestId);
         reject(new Error('Tiempo de espera agotado descargando desde GitHub Releases.'));
-      }, 60000);
+      }, timeoutMs);
       pendingNativeHttp.set(requestId, { resolve, reject, timer });
       win.MetropolitanoNativeHttp!.fetchBase64(requestId, url);
     });
   }
 
   let res: Response;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const abortTimer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
-    res = await fetch(url, { cache: 'no-store' });
+    res = await fetch(url, { cache: 'no-store', signal: controller?.signal });
   } catch {
     throw new Error(
       'El navegador web bloqueó la descarga directa por CORS de GitHub Releases. Esta función descarga directamente dentro del APK de Android.'
     );
+  } finally {
+    if (abortTimer !== null) window.clearTimeout(abortTimer);
   }
   if (!res.ok) {
     throw new Error(`No se encontró el archivo en alpha-latest (HTTP ${res.status}).`);
@@ -164,9 +180,17 @@ function validateBinaryMagicHeader(logicalPath: string, bytes: Uint8Array): bool
   if (logicalPath.endsWith('.ogg')) {
     return bytes.byteLength >= 8 && bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53;
   }
-  if (logicalPath.endsWith('.js') || logicalPath.endsWith('.css')) {
+  if (logicalPath.endsWith('.js') || logicalPath.endsWith('.css') || logicalPath.endsWith('.lua')) {
     const sample = new TextDecoder('utf-8').decode(bytes.subarray(0, Math.min(256, bytes.byteLength))).trimStart().toLowerCase();
     return sample.length > 0 && !sample.startsWith('<!doctype html') && !sample.startsWith('<html');
+  }
+  if (logicalPath.endsWith('.json')) {
+    try {
+      const parsed = JSON.parse(new TextDecoder('utf-8').decode(bytes)) as unknown;
+      return parsed !== null && typeof parsed === 'object';
+    } catch {
+      return false;
+    }
   }
   return false;
 }
@@ -260,24 +284,27 @@ export async function inspectAlphaReleaseRemote(): Promise<AlphaReleaseRemoteInf
 
 export async function syncAlphaReleaseFromGithub(
   categories: AlphaReleaseCategory[],
-  onProgress?: (progress: AlphaReleaseProgress) => void
+  onProgress?: (progress: AlphaReleaseProgress) => void,
+  options?: { manifestTimeoutMs?: number }
 ): Promise<{
   state: AlphaReleaseState;
   manifest: AlphaReleaseManifest;
   downloadedCount: number;
   skippedCount: number;
+  changedPaths: string[];
 }> {
   const current = loadAlphaReleaseState();
   if (!current.acceptedTerms) {
     throw new Error('Debes aceptar los términos de Alpha Release antes de descargar binarios.');
   }
   if (categories.length === 0) {
-    throw new Error('Selecciona al menos una categoría (WASM, React/JS, .glb o .ogg) para descargar.');
+    throw new Error('Selecciona al menos una categoría (WASM, React/JS, scripts, .glb o .ogg) para descargar.');
   }
 
   const cacheBust = `?t=${Date.now()}`;
   const manifestBytes = await fetchUrlBytes(
-    `${ALPHA_RELEASE_DOWNLOAD_BASE}/alpha-manifest.json${cacheBust}`
+    `${ALPHA_RELEASE_DOWNLOAD_BASE}/alpha-manifest.json${cacheBust}`,
+    options?.manifestTimeoutMs ?? 45000
   );
   const manifestText = new TextDecoder('utf-8').decode(manifestBytes);
   const manifest = parseAlphaReleaseManifest(manifestText);
@@ -296,6 +323,7 @@ export async function syncAlphaReleaseFromGithub(
 
   const installedSet = new Set<string>(current.installedFiles);
   const nextHashes: Record<string, string> = { ...current.fileHashes };
+  const changedPaths: string[] = [];
   let downloadedCount = 0;
   let skippedCount = 0;
 
@@ -333,6 +361,7 @@ export async function syncAlphaReleaseFromGithub(
     if (file.sha256) {
       nextHashes[file.logicalPath] = file.sha256;
     }
+    changedPaths.push(file.logicalPath);
     downloadedCount += 1;
   }
 
@@ -368,7 +397,63 @@ export async function syncAlphaReleaseFromGithub(
     manifest,
     downloadedCount,
     skippedCount,
+    changedPaths,
   };
+}
+
+/**
+ * Sincronización automática ejecutada ANTES de arrancar React/Three/WASM cuando
+ * el usuario tiene el canal Alpha activo. Solo descarga archivos con SHA-256 nuevo
+ * y nunca bloquea el arranque si no hay red o CORS impide descargar.
+ */
+export async function syncAlphaReleaseBeforeBoot(
+  onProgress?: (progress: AlphaReleaseProgress) => void
+): Promise<AlphaPreBootSyncReport> {
+  const current = loadAlphaReleaseState();
+  if (!current.acceptedTerms || !current.enabled) {
+    return {
+      checked: false,
+      downloadedCount: 0,
+      skippedCount: 0,
+      wasmChanged: false,
+      webChanged: false,
+      scriptsChanged: false,
+      commitSha: current.lastCommitSha,
+      warning: null,
+    };
+  }
+
+  try {
+    const result = await syncAlphaReleaseFromGithub(
+      ['wasm', 'web', 'scripts', 'models', 'audio'],
+      onProgress,
+      { manifestTimeoutMs: 7500 }
+    );
+    const wasmChanged = result.changedPaths.some((p) => p.startsWith('wasm/'));
+    const webChanged = result.changedPaths.some((p) => p.startsWith('web/'));
+    const scriptsChanged = result.changedPaths.some((p) => p.startsWith('scripts/') || p.startsWith('config/'));
+    return {
+      checked: true,
+      downloadedCount: result.downloadedCount,
+      skippedCount: result.skippedCount,
+      wasmChanged,
+      webChanged,
+      scriptsChanged,
+      commitSha: result.manifest.commitSha,
+      warning: null,
+    };
+  } catch (err) {
+    return {
+      checked: true,
+      downloadedCount: 0,
+      skippedCount: 0,
+      wasmChanged: false,
+      webChanged: false,
+      scriptsChanged: false,
+      commitSha: current.lastCommitSha,
+      warning: err instanceof Error ? err.message : String(err),
+    };
+  }
 }
 
 export async function clearAlphaReleaseOverrides(): Promise<AlphaReleaseState> {
@@ -410,4 +495,16 @@ export async function loadActiveAlphaReleaseBinary(
     return null;
   }
   return bytes;
+}
+
+export async function loadActiveAlphaReleaseText(
+  logicalPath: string
+): Promise<string | null> {
+  const bytes = await loadActiveAlphaReleaseBinary(logicalPath);
+  if (!bytes) return null;
+  try {
+    return new TextDecoder('utf-8').decode(bytes);
+  } catch {
+    return null;
+  }
 }

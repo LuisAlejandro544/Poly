@@ -1,8 +1,7 @@
 /**
  * Motor de audio basado en muestras reales (.ogg CC0) decodificadas con Web Audio API.
- * Carga muestras dedicadas de disparo y recarga para AK-47 (7.62mm) y Glock 18 (9mm),
- * casquillos metálicos, impactos, headshots, pasos y clics tácticos de interfaz,
- * con atenuación por distancia y paneo estéreo posicional 3D para disparos de bots.
+ * Soporta perfiles de sonido extensibles (rifle_762, smg_9mm, sniper_338, pistol_9mm)
+ * con atenuación por distancia y paneo estéreo posicional 3D.
  */
 
 import { loadActiveAlphaReleaseBinary } from '../game/alphaReleaseUpdater';
@@ -215,11 +214,62 @@ class TacticalSoundEngine {
   }
 
   /**
-   * Disparo real del arma (AK-47 7.62mm o Glock 18 9mm) con atenuación 3D y paneo estéreo.
+   * Disparo real según perfil balístico extensible (AK-47 7.62mm, MP40 9mm, AWM .338, Glock 18 9mm)
+   * con atenuación 3D y paneo estéreo.
    */
-  public playGunshot(profile: 'rifle_762' | 'pistol_9mm', distance = 0, pan = 0) {
+  public playGunshot(profile: string, distance = 0, pan = 0) {
     const attenuation = distance <= 1 ? 1.0 : Math.max(0.05, 1 / (1 + distance * 0.13));
     if (attenuation <= 0.06) return;
+
+    const stereoPan = distance <= 1 ? 0 : pan;
+
+    if (profile === 'sniper_338') {
+      // Estruendo grave de .338 Lapua + ciclo metálico de cerrojo manual
+      this.playBuffer('ak47_shot', {
+        gain: 1.08 * attenuation,
+        playbackRate: 0.66 + Math.random() * 0.04,
+        pan: stereoPan,
+      });
+      this.playBuffer('pistol_9mm_shot', {
+        gain: 0.42 * attenuation,
+        playbackRate: 0.56,
+        pan: stereoPan,
+      });
+      if (distance <= 1) {
+        this.playBuffer('ak47_click', {
+          gain: 0.36,
+          playbackRate: 0.86,
+          delaySec: 0.38,
+          maxDurationSec: 0.22,
+        });
+        this.playBuffer('casing_clink', {
+          gain: 0.16,
+          playbackRate: 1.18 + Math.random() * 0.18,
+          delaySec: 0.66,
+          pan: 0.42,
+          maxDurationSec: 0.26,
+        });
+      }
+      return;
+    }
+
+    if (profile === 'smg_9mm') {
+      this.playBuffer('pistol_9mm_shot', {
+        gain: 0.96 * attenuation,
+        playbackRate: 0.88 + Math.random() * 0.07,
+        pan: stereoPan,
+      });
+      if (distance <= 1) {
+        this.playBuffer('casing_clink', {
+          gain: 0.12,
+          playbackRate: 1.58 + Math.random() * 0.28,
+          delaySec: 0.23 + Math.random() * 0.07,
+          pan: 0.36,
+          maxDurationSec: 0.22,
+        });
+      }
+      return;
+    }
 
     const isRifle = profile === 'rifle_762';
     const key: SoundEffectKey = isRifle ? 'ak47_shot' : 'pistol_9mm_shot';
@@ -228,10 +278,9 @@ class TacticalSoundEngine {
     this.playBuffer(key, {
       gain: (isRifle ? 0.92 : 1.05) * attenuation,
       playbackRate: rateJitter,
-      pan: distance <= 1 ? 0 : pan,
+      pan: stereoPan,
     });
 
-    // Tintineo metálico real de casquillo cayendo al suelo para disparos del jugador
     if (distance <= 1) {
       this.playBuffer('casing_clink', {
         gain: isRifle ? 0.14 : 0.12,
@@ -244,12 +293,10 @@ class TacticalSoundEngine {
   }
 
   /**
-   * Sonido real de recarga sincronizado por arma.
+   * Sonido real de recarga sincronizado por arma/perfil.
    */
-  public playReloadSequence(weaponId: 'ak47' | 'glock18') {
-    if (weaponId === 'ak47') {
-      this.playBuffer('ak47_reload', { gain: 0.72, playbackRate: 0.98 });
-    } else {
+  public playReloadSequence(weaponId: string, soundProfile?: string) {
+    if (soundProfile === 'pistol_9mm' || weaponId === 'glock18') {
       this.playBuffer('pistol_reload', { gain: 0.88, playbackRate: 1.02 });
       this.playBuffer('ak47_click', {
         gain: 0.42,
@@ -257,16 +304,44 @@ class TacticalSoundEngine {
         delaySec: 0.85,
         maxDurationSec: 0.22,
       });
+      return;
     }
+    if (soundProfile === 'sniper_338' || weaponId === 'awm') {
+      this.playBuffer('ak47_reload', { gain: 0.78, playbackRate: 0.82 });
+      this.playBuffer('ak47_click', {
+        gain: 0.45,
+        playbackRate: 0.88,
+        delaySec: 1.65,
+        maxDurationSec: 0.24,
+      });
+      return;
+    }
+    if (soundProfile === 'smg_9mm' || weaponId === 'mp40') {
+      this.playBuffer('pistol_reload', { gain: 0.82, playbackRate: 0.9 });
+      this.playBuffer('ak47_click', {
+        gain: 0.44,
+        playbackRate: 1.24,
+        delaySec: 1.35,
+        maxDurationSec: 0.22,
+      });
+      return;
+    }
+    this.playBuffer('ak47_reload', { gain: 0.72, playbackRate: 0.98 });
   }
 
   /**
-   * Clic mecánico real de gatillo en seco o cambio de arma.
+   * Clic mecánico real de enfunde, desenfunde o cambio de arma.
    */
-  public playWeaponSwitch(weaponId: 'ak47' | 'glock18' = 'ak47') {
+  public playWeaponSwitch(
+    weaponId = 'ak47',
+    phase: 'draw' | 'holster' = 'draw',
+    soundProfile?: string
+  ) {
+    const isLight = soundProfile === 'pistol_9mm' || soundProfile === 'smg_9mm' || weaponId === 'glock18' || weaponId === 'mp40';
+    const baseRate = isLight ? 1.45 : soundProfile === 'sniper_338' || weaponId === 'awm' ? 0.84 : 1.12;
     this.playBuffer('ak47_click', {
-      gain: weaponId === 'glock18' ? 0.42 : 0.38,
-      playbackRate: weaponId === 'glock18' ? 1.52 : 1.12,
+      gain: phase === 'holster' ? 0.28 : 0.4,
+      playbackRate: phase === 'holster' ? baseRate * 0.82 : baseRate,
       maxDurationSec: 0.25,
     });
   }

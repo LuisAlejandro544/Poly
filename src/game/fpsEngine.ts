@@ -4,9 +4,9 @@
  * Actúa como orquestador ligero coordinando los módulos especializados en `src/game/engine/`:
  * - `rendererSetup.ts`: WebGLRenderer, detección Software WebGL, RoomEnvironment PBR y perfiles gráficos.
  * - `vfxPool.ts`: trazadoras balísticas, chispas de impacto, casquillos físicos y fogonazos Zero-GC.
- * - `weaponRigManager.ts`: viewmodels 3D de armas en primera persona y vitrina de Armería.
- * - `botVisualSync.ts`: sincronización visual de bots, animaciones NLA y eventos de combate WASM.
- * - `inputController.ts`: teclado, ratón, PointerLock, resize y entrada virtual táctil.
+ * - `weaponRigManager.ts`: viewmodels extensibles en primera persona y vitrina de Armería.
+ * - `botVisualSync.ts`: skins de soldados, posturas Crouch/Prone/StandUp y eventos WASM.
+ * - `inputController.ts`: teclado, ratón, rueda, PointerLock, posturas y entrada virtual táctil.
  */
 
 import * as THREE from 'three';
@@ -31,16 +31,19 @@ import type {
   KillFeedItem,
   LoadProgressState,
   MinimapBlip,
+  PlayerStance,
   ScreenState,
   VirtualInputState,
   WalkableSurface,
   WeaponAmmoState,
+  WeaponHudMeta,
 } from './types';
 import { soundEngine } from '../audio/soundEngine';
 import { getActiveAlphaRawOverrides, hydrateAlphaRawFromNativeDisk } from './alphaRawUpdater';
 import {
   hydrateAlphaReleaseFromDisk,
   loadActiveAlphaReleaseBinary,
+  loadActiveAlphaReleaseText,
   markAlphaReleaseFallbackError,
 } from './alphaReleaseUpdater';
 import {
@@ -75,6 +78,12 @@ const _vecB = new THREE.Vector3();
 const _vecC = new THREE.Vector3();
 const _eulerA = new THREE.Euler(0, 0, 0, 'YXZ');
 
+const STANCE_EYE_HEIGHT: Record<PlayerStance, number> = {
+  stand: 1.54,
+  crouch: 0.98,
+  prone: 0.42,
+};
+
 export class FpsEngine {
   private mountEl: HTMLElement;
   private renderer!: THREE.WebGLRenderer;
@@ -85,6 +94,7 @@ export class FpsEngine {
   private skyAtmosphere!: SkyAtmosphereHandle;
   private isSoftwareGl = false;
   private isMobile = false;
+  private maxAnisotropy = 4;
   private lastShadowMapSize = 1024;
   private shadowsEnabled = true;
   private shadowUpdateInterval: 1 | 2 | 3 = 1;
@@ -99,17 +109,24 @@ export class FpsEngine {
   private assets: BlenderAssetBundle | null = null;
   private alphaReleaseWarning: string | null = null;
   private usingAlphaReleaseWasm = false;
+  private alphaReleaseCollidersJson: string | null = null;
 
   // Escena del mapa y armas en primera persona / Armería
   private mapRoot: THREE.Object3D | null = null;
   private activeColliders: ColliderBox[] = [];
   private walkableSurfaces: WalkableSurface[] = [];
   private weaponAnchor = new THREE.Group();
-  private weaponRigs: Partial<Record<WeaponId, WeaponInstanceRig>> = {};
+  private weaponRigs: Record<WeaponId, WeaponInstanceRig> = {};
   private activeWeaponId: WeaponId = 'ak47';
 
+  // Máquina de estados de enfunde y desenfunde
+  private switchPhase: 'idle' | 'holster' | 'draw' = 'idle';
+  private switchTimer = 0;
+  private switchDuration = 0.25;
+  private pendingWeaponId: WeaponId | null = null;
+
   private armoryRig: THREE.Group = new THREE.Group();
-  private armoryWeaponRigs: Partial<Record<WeaponId, WeaponInstanceRig>> = {};
+  private armoryWeaponRigs: Record<WeaponId, WeaponInstanceRig> = {};
   private armorySelectedWeapon: WeaponId = 'ak47';
   private armoryYaw = -0.55;
   private armoryPitch = 0.08;
@@ -128,10 +145,13 @@ export class FpsEngine {
   private lastTimeMs = 0;
   private flyoverTime = 0;
 
-  // Estado de combate y movimiento vertical del jugador
+  // Estado de combate, postura y movimiento vertical del jugador
   private playerY = 0;
   private playerVy = 0;
   private playerGrounded = true;
+  private stance: PlayerStance = 'stand';
+  private currentEyeHeight = 1.54;
+  private stanceAnimImpulse = 0;
   private yaw = 0;
   private pitch = 0;
   private recoilPitch = 0;
@@ -155,6 +175,8 @@ export class FpsEngine {
 
   private ammoState: Record<WeaponId, WeaponAmmoState> = {
     ak47: { mag: 30, reserve: 150 },
+    mp40: { mag: 32, reserve: 160 },
+    awm: { mag: 5, reserve: 25 },
     glock18: { mag: 20, reserve: 120 },
   };
 
@@ -187,6 +209,7 @@ export class FpsEngine {
     this.skyAtmosphere = setup.skyAtmosphere;
     this.isSoftwareGl = setup.isSoftwareGl;
     this.isMobile = setup.isMobile;
+    this.maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
     this.camera.add(this.weaponAnchor);
     this.weaponAnchor.visible = false;
@@ -197,7 +220,8 @@ export class FpsEngine {
     this.botVisuals = new BotVisualManager(this.scene, this.vfx);
     this.input = new FpsInputController({
       getScreenState: () => this.screenState,
-      getActiveWeaponId: () => this.activeWeaponId,
+      getActiveWeaponId: () => this.pendingWeaponId ?? this.activeWeaponId,
+      getWeaponOrder: () => this.luaRuntime?.weaponOrder ?? ['ak47', 'mp40', 'awm', 'glock18'],
       getTouchMode: () => this.settings.touchMode,
       getCanvasElement: () => this.renderer.domElement,
       getMountElement: () => this.mountEl,
@@ -244,7 +268,7 @@ export class FpsEngine {
   }
 
   /**
-   * Inicializa Rust WASM, Lua 5.5 VM, muestras de audio y modelos .glb de Blender.
+   * Inicializa Rust WASM, Lua 5.5 VM, muestras de audio y modelos .glb extensibles.
    */
   public async initializeCoreAssets(): Promise<void> {
     if (this.initialized || this.initializing) return;
@@ -279,18 +303,25 @@ export class FpsEngine {
       this.onLoadProgress({
         percent: 18,
         stageLabel: 'Inicializando Lua 5.5 y Audio Táctico',
-        detailLabel: 'Evaluando scripts y cargando muestras .ogg...',
+        detailLabel: 'Evaluando arsenal extensible y cargando muestras .ogg...',
       });
-      const [luaRuntime] = await Promise.all([
+      const [luaRuntime, alphaCollidersText] = await Promise.all([
         initLuaRuntime(),
+        loadActiveAlphaReleaseText('config/metropolitanoColliders.json'),
         soundEngine.preloadSounds(),
       ]);
       this.luaRuntime = luaRuntime;
+      this.alphaReleaseCollidersJson = alphaCollidersText;
 
-      this.assets = await loadAllBlenderAssets((frac, label) => {
+      const defaultWeapon = luaRuntime.weaponOrder[0] ?? 'ak47';
+      this.activeWeaponId = defaultWeapon;
+      this.armorySelectedWeapon = defaultWeapon;
+      this.ammoState = createFullAmmoState(luaRuntime.weapons);
+
+      this.assets = await loadAllBlenderAssets(luaRuntime.weapons, (frac, label) => {
         this.onLoadProgress({
           percent: Math.round(28 + frac * 62),
-          stageLabel: 'Cargando Assets 3D de Blender (.glb)',
+          stageLabel: 'Cargando Assets 3D (.glb)',
           detailLabel: label,
         });
       });
@@ -298,14 +329,26 @@ export class FpsEngine {
       this.onLoadProgress({
         percent: 93,
         stageLabel: 'Sincronizando mapa Metropolitano y Viewmodels',
-        detailLabel: 'Construyendo colisionadores AABB y animaciones NLA...',
+        detailLabel: 'Construyendo colisionadores AABB, skins tácticas y animaciones NLA...',
       });
 
-      const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+      const maxAniso = this.maxAnisotropy;
       this.buildMapAndWorld(maxAniso);
-      this.weaponRigs = buildFirstPersonWeaponRigs(this.assets, this.weaponAnchor, this.vfx, maxAniso);
+      this.weaponRigs = buildFirstPersonWeaponRigs(
+        this.assets,
+        luaRuntime.weapons,
+        this.weaponAnchor,
+        this.vfx,
+        maxAniso
+      );
       this.vfx.initShellCasingPool(this.assets.shellCasing.scene);
-      this.armoryWeaponRigs = buildArmoryShowcaseRigs(this.assets, this.armoryRig, this.vfx, maxAniso);
+      this.armoryWeaponRigs = buildArmoryShowcaseRigs(
+        this.assets,
+        luaRuntime.weapons,
+        this.armoryRig,
+        this.vfx,
+        maxAniso
+      );
 
       if (!this.isSoftwareGl) {
         this.renderer.compile(this.scene, this.camera);
@@ -356,10 +399,10 @@ export class FpsEngine {
   }
 
   private resolveInitialColliders(): ColliderBox[] {
-    const overrides = getActiveAlphaRawOverrides();
-    if (overrides?.collidersJson) {
+    const rawOverride = getActiveAlphaRawOverrides()?.collidersJson ?? this.alphaReleaseCollidersJson;
+    if (rawOverride) {
       try {
-        const parsed = JSON.parse(overrides.collidersJson) as ColliderBox[];
+        const parsed = JSON.parse(rawOverride) as ColliderBox[];
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed;
         }
@@ -419,6 +462,9 @@ export class FpsEngine {
     this.playerY = 0;
     this.playerVy = 0;
     this.playerGrounded = true;
+    this.stance = 'stand';
+    this.currentEyeHeight = STANCE_EYE_HEIGHT.stand;
+    this.stanceAnimImpulse = 0;
     this.yaw = 0;
     this.pitch = 0;
     this.recoilPitch = 0;
@@ -433,8 +479,8 @@ export class FpsEngine {
     this.killFeed = [];
 
     this.ammoState = createFullAmmoState(this.luaRuntime.weapons);
-
-    this.switchWeapon('ak47', true);
+    const primaryWeapon = this.luaRuntime.weaponOrder[0] ?? 'ak47';
+    this.switchWeapon(primaryWeapon, true);
     this.setScreenState('playing');
     this.emitHudSnapshot();
   }
@@ -500,9 +546,11 @@ export class FpsEngine {
   }
 
   public selectArmoryWeapon(id: WeaponId): void {
+    if (!this.armoryWeaponRigs[id]) return;
     this.armorySelectedWeapon = id;
-    if (this.armoryWeaponRigs.ak47) this.armoryWeaponRigs.ak47.group.visible = id === 'ak47';
-    if (this.armoryWeaponRigs.glock18) this.armoryWeaponRigs.glock18.group.visible = id === 'glock18';
+    for (const [key, rig] of Object.entries(this.armoryWeaponRigs)) {
+      rig.group.visible = key === id;
+    }
     soundEngine.playUiClick(true);
   }
 
@@ -530,25 +578,33 @@ export class FpsEngine {
 
   public triggerArmoryReload(): void {
     const rig = this.armoryWeaponRigs[this.armorySelectedWeapon];
-    if (!rig) return;
+    const spec = this.luaRuntime?.weapons[this.armorySelectedWeapon];
+    if (!rig || !spec) return;
     const reloadAction = rig.clips['Reload'];
     if (reloadAction) {
       reloadAction.reset().play();
-      soundEngine.playReloadSequence(this.armorySelectedWeapon);
+      soundEngine.playReloadSequence(this.armorySelectedWeapon, spec.soundProfile);
     }
   }
 
-  public switchWeapon(id: WeaponId, silent = false): void {
-    if (this.activeWeaponId === id && !silent) return;
-    this.activeWeaponId = id;
-    this.reloading = false;
-    this.reloadTimer = 0;
+  private setWeaponGroupVisibility(targetId: WeaponId): void {
+    for (const [key, rig] of Object.entries(this.weaponRigs)) {
+      rig.group.visible = key === targetId;
+    }
+  }
 
-    if (this.weaponRigs.ak47) this.weaponRigs.ak47.group.visible = id === 'ak47';
-    if (this.weaponRigs.glock18) this.weaponRigs.glock18.group.visible = id === 'glock18';
+  private startDrawAnimationForActiveWeapon(silent: boolean): void {
+    const spec = this.luaRuntime?.weapons[this.activeWeaponId];
+    const rig = this.weaponRigs[this.activeWeaponId];
+    const drawDur = Math.max(0.14, spec?.drawTime ?? 0.35);
 
-    const rig = this.weaponRigs[id];
+    this.setWeaponGroupVisibility(this.activeWeaponId);
+    this.switchPhase = 'draw';
+    this.switchDuration = drawDur;
+    this.switchTimer = drawDur;
+
     if (rig) {
+      rig.clips['Holster']?.stop();
       rig.clips['Reload']?.stop();
       const drawAction = rig.clips['Draw'];
       if (drawAction) {
@@ -556,8 +612,64 @@ export class FpsEngine {
       }
     }
     if (!silent) {
-      soundEngine.playWeaponSwitch(id);
+      soundEngine.playWeaponSwitch(this.activeWeaponId, 'draw', spec?.soundProfile);
     }
+  }
+
+  public switchWeapon(id: WeaponId, silent = false): void {
+    if (!this.luaRuntime?.weapons[id]) return;
+
+    if (silent) {
+      this.pendingWeaponId = null;
+      this.activeWeaponId = id;
+      this.reloading = false;
+      this.reloadTimer = 0;
+      this.adsBlend = 0;
+      this.startDrawAnimationForActiveWeapon(true);
+      return;
+    }
+
+    if (this.switchPhase === 'holster' && this.pendingWeaponId === id) return;
+    if (this.switchPhase !== 'holster' && this.activeWeaponId === id) return;
+
+    this.reloading = false;
+    this.reloadTimer = 0;
+    this.adsBlend = 0;
+    this.pendingWeaponId = id;
+
+    const currentSpec = this.luaRuntime.weapons[this.activeWeaponId];
+    const currentRig = this.weaponRigs[this.activeWeaponId];
+    const holsterDur = Math.max(0.12, currentSpec?.holsterTime ?? 0.22);
+
+    this.switchPhase = 'holster';
+    this.switchDuration = holsterDur;
+    this.switchTimer = holsterDur;
+
+    if (currentRig) {
+      currentRig.clips['Reload']?.stop();
+      currentRig.clips['Draw']?.stop();
+      currentRig.clips['Fire']?.stop();
+      const holsterClip = currentRig.clips['Holster'];
+      if (holsterClip) {
+        holsterClip.reset().play();
+      }
+    }
+    soundEngine.playWeaponSwitch(this.activeWeaponId, 'holster', currentSpec?.soundProfile);
+  }
+
+  private setPlayerStance(next: PlayerStance): void {
+    if (this.stance === next) return;
+    const prev = this.stance;
+    this.stance = next;
+    if (next === 'stand') {
+      // Impulso sutil hacia arriba/adelante al levantarse desde agachado o cuerpo a tierra
+      this.stanceAnimImpulse = prev === 'prone' ? 0.08 : 0.05;
+    } else if (next === 'crouch') {
+      this.stanceAnimImpulse = prev === 'prone' ? 0.04 : -0.055;
+    } else {
+      this.stanceAnimImpulse = -0.085;
+    }
+    soundEngine.playFootstep();
   }
 
   public requestPointerLock(): void {
@@ -581,7 +693,13 @@ export class FpsEngine {
       return;
     }
     if (this.screenState !== 'playing') return;
-    const adsScale = this.input.mouseAdsDown || this.input.virtualInput.ads ? 0.58 : 1.0;
+    const activeSpec = this.luaRuntime?.weapons[this.activeWeaponId];
+    const isAds = this.input.mouseAdsDown || this.input.virtualInput.ads;
+    const adsScale = isAds
+      ? activeSpec && activeSpec.adsFov <= 35
+        ? 0.34
+        : 0.58
+      : 1.0;
     const sens = 0.0022 * this.settings.sensitivity * adsScale;
     this.yaw -= deltaX * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch - deltaY * sens, -1.45, 1.45);
@@ -701,15 +819,42 @@ export class FpsEngine {
 
     if (!this.world || !this.luaRuntime || !this.assets) return;
 
-    // 1. Procesar entradas de movimiento
-    const { moveFwd, moveRight, sprint } = this.input.readMovementAxes();
-    const jump = this.input.virtualInput.jumpQueued;
+    // 1. Procesar entradas de movimiento, cambio de arma y postura (agacharse / acostarse / levantarse)
+    const rawAxes = this.input.readMovementAxes();
+    let jump = this.input.virtualInput.jumpQueued;
     this.input.virtualInput.jumpQueued = false;
 
     if (this.input.virtualInput.switchWeaponQueued) {
       this.switchWeapon(this.input.virtualInput.switchWeaponQueued);
       this.input.virtualInput.switchWeaponQueued = null;
     }
+
+    if (this.input.virtualInput.stanceRequested) {
+      this.setPlayerStance(this.input.virtualInput.stanceRequested);
+      this.input.virtualInput.stanceRequested = null;
+    }
+    if (this.input.virtualInput.crouchToggleQueued) {
+      this.input.virtualInput.crouchToggleQueued = false;
+      this.setPlayerStance(this.stance === 'crouch' ? 'stand' : 'crouch');
+    }
+    if (this.input.virtualInput.proneToggleQueued) {
+      this.input.virtualInput.proneToggleQueued = false;
+      this.setPlayerStance(this.stance === 'prone' ? 'stand' : 'prone');
+    }
+
+    // Saltar o esprintar mientras estás agachado/acostado levanta primero al operador (StandUp)
+    if (jump && this.stance !== 'stand') {
+      this.setPlayerStance('stand');
+      jump = false;
+    } else if (rawAxes.sprint && rawAxes.moveFwd > 0.25 && this.stance !== 'stand') {
+      this.setPlayerStance('stand');
+    }
+
+    const stanceMoveScale =
+      this.stance === 'prone' ? 0.36 : this.stance === 'crouch' ? 0.62 : 1.0;
+    const moveFwd = rawAxes.moveFwd * stanceMoveScale;
+    const moveRight = rawAxes.moveRight * stanceMoveScale;
+    const sprint = rawAxes.sprint && this.stance === 'stand';
 
     const effectivePitch = THREE.MathUtils.clamp(this.pitch + this.recoilPitch, -1.46, 1.46);
     const effectiveYaw = this.yaw + this.recoilYaw;
@@ -724,13 +869,17 @@ export class FpsEngine {
       this.reloading = false;
       this.reloadTimer = 0;
       this.adsBlend = 0;
+      this.switchPhase = 'idle';
+      this.pendingWeaponId = null;
     }
 
     if (!wasAlive && playerAlive) {
-      // Al reaparecer, restaurar vista, altura y munición completa de todas las armas
       this.playerY = 0;
       this.playerVy = 0;
       this.playerGrounded = true;
+      this.stance = 'stand';
+      this.currentEyeHeight = STANCE_EYE_HEIGHT.stand;
+      this.stanceAnimImpulse = 0;
       this.yaw = 0;
       this.pitch = 0;
       this.recoilPitch = 0;
@@ -741,21 +890,39 @@ export class FpsEngine {
       this.reloadTimer = 0;
       this.adsBlend = 0;
       this.ammoState = createFullAmmoState(this.luaRuntime.weapons);
-      const respawnRig = this.weaponRigs[this.activeWeaponId];
-      if (respawnRig) {
-        respawnRig.clips['Reload']?.stop();
-        respawnRig.clips['Draw']?.reset().play();
-      }
+      this.startDrawAnimationForActiveWeapon(true);
       this.emitHudSnapshot();
+    }
+
+    // 2. Actualizar transición de Enfunde (Holster) -> Cambio -> Desenfunde (Draw)
+    let holsterBlendOffset = 0;
+    if (this.switchPhase === 'holster') {
+      this.switchTimer -= dt;
+      const ratio = 1 - Math.max(0, this.switchTimer / Math.max(0.01, this.switchDuration));
+      holsterBlendOffset = ratio;
+      if (this.switchTimer <= 0) {
+        this.activeWeaponId = this.pendingWeaponId ?? this.activeWeaponId;
+        this.pendingWeaponId = null;
+        this.startDrawAnimationForActiveWeapon(false);
+        holsterBlendOffset = 1;
+      }
+    } else if (this.switchPhase === 'draw') {
+      this.switchTimer -= dt;
+      const ratio = Math.max(0, this.switchTimer / Math.max(0.01, this.switchDuration));
+      holsterBlendOffset = ratio * 0.65;
+      if (this.switchTimer <= 0) {
+        this.switchPhase = 'idle';
+        holsterBlendOffset = 0;
+      }
     }
 
     this.recoilPitch = THREE.MathUtils.damp(this.recoilPitch, 0, 12, dt);
     this.recoilYaw = THREE.MathUtils.damp(this.recoilYaw, 0, 12, dt);
     this.recoilBloom = THREE.MathUtils.damp(this.recoilBloom, 0, 10, dt);
 
-    const isMoving = Math.abs(moveFwd) > 0.1 || Math.abs(moveRight) > 0.1;
+    const isMoving = Math.abs(moveFwd) > 0.08 || Math.abs(moveRight) > 0.08;
 
-    // 2. Actualizar posición vertical sobre rampas/plataformas y cámara en primera persona
+    // 3. Actualizar posición vertical sobre rampas/plataformas, postura y cámara
     const px = this.world.player_x();
     const pz = this.world.player_z();
 
@@ -774,33 +941,60 @@ export class FpsEngine {
       this.playerVy = climbStep.vy;
       this.playerGrounded = climbStep.grounded;
 
-      const wasmSync = this.world as unknown as { sync_player_elevation?: (y: number) => void };
+      const wasmSync = this.world as unknown as {
+        sync_player_elevation?: (y: number) => void;
+        set_player_eye_height?: (eyeH: number) => void;
+      };
       if (typeof wasmSync.sync_player_elevation === 'function') {
         wasmSync.sync_player_elevation(this.playerY);
+      }
+      if (typeof wasmSync.set_player_eye_height === 'function') {
+        wasmSync.set_player_eye_height(this.currentEyeHeight);
       }
     }
     const py = this.playerY;
 
+    this.currentEyeHeight = THREE.MathUtils.damp(
+      this.currentEyeHeight,
+      STANCE_EYE_HEIGHT[this.stance],
+      10.5,
+      dt
+    );
+    this.stanceAnimImpulse = THREE.MathUtils.damp(this.stanceAnimImpulse, 0, 9.5, dt);
+
     if (playerAlive && isMoving && this.playerGrounded) {
-      const speedMult = sprint && moveFwd > 0.2 ? 12.5 : 8.5;
+      const speedMult =
+        this.stance === 'prone'
+          ? 4.6
+          : this.stance === 'crouch'
+            ? 6.4
+            : sprint && rawAxes.moveFwd > 0.2
+              ? 12.5
+              : 8.5;
       this.walkBobPhase += dt * speedMult;
-      this.stepAccum += dt * (sprint ? 2.8 : 2.0);
+      const stepRate = this.stance === 'prone' ? 1.1 : this.stance === 'crouch' ? 1.45 : sprint ? 2.8 : 2.0;
+      this.stepAccum += dt * stepRate;
       if (this.stepAccum >= 1) {
         this.stepAccum -= 1;
         soundEngine.playFootstep();
       }
     }
 
-    const bobY = playerAlive && isMoving ? Math.sin(this.walkBobPhase * 2) * 0.032 : 0;
-    this.camera.position.set(px, py + 1.54 + bobY, pz);
+    const bobAmp = this.stance === 'prone' ? 0.012 : this.stance === 'crouch' ? 0.02 : 0.032;
+    const bobY = playerAlive && isMoving ? Math.sin(this.walkBobPhase * 2) * bobAmp : 0;
+    this.camera.position.set(px, py + this.currentEyeHeight + this.stanceAnimImpulse + bobY, pz);
     _eulerA.set(effectivePitch, effectiveYaw, 0, 'YXZ');
     this.camera.quaternion.setFromEuler(_eulerA);
 
-    // 3. Arma, ADS, Recarga y Disparo
+    // 4. Arma actual, ADS, Recarga y Disparo
     const spec = this.luaRuntime.weapons[this.activeWeaponId];
     const rig = this.weaponRigs[this.activeWeaponId];
+    const isSwitching = this.switchPhase !== 'idle';
     const wantsAds =
-      (this.input.mouseAdsDown || this.input.virtualInput.ads) && !this.reloading && playerAlive;
+      (this.input.mouseAdsDown || this.input.virtualInput.ads) &&
+      !this.reloading &&
+      !isSwitching &&
+      playerAlive;
     this.adsBlend = THREE.MathUtils.damp(this.adsBlend, wantsAds ? 1 : 0, 15, dt);
 
     const targetFov = THREE.MathUtils.lerp(this.settings.fov, spec.adsFov, this.adsBlend);
@@ -809,23 +1003,36 @@ export class FpsEngine {
       this.camera.updateProjectionMatrix();
     }
 
+    const usingSniperOverlay = spec.adsFov <= 35 && this.adsBlend > 0.72;
+
     if (rig && playerAlive) {
-      this.weaponAnchor.visible = true;
-      const hipPos =
-        this.activeWeaponId === 'ak47'
-          ? _vecA.set(0.2, -0.165, -0.35)
-          : _vecA.set(0.18, -0.155, -0.32);
-      const adsPos =
-        this.activeWeaponId === 'ak47'
-          ? _vecB.set(0.0, -0.105, -0.26)
-          : _vecB.set(0.0, -0.095, -0.26);
-      const swayX = Math.cos(this.walkBobPhase) * 0.009 * (1 - this.adsBlend * 0.7);
-      const swayY = Math.abs(Math.sin(this.walkBobPhase)) * 0.008 * (1 - this.adsBlend * 0.7);
+      this.weaponAnchor.visible = !usingSniperOverlay;
+      _vecA.set(spec.hipPos.x, spec.hipPos.y, spec.hipPos.z);
+      _vecB.set(spec.adsPos.x, spec.adsPos.y, spec.adsPos.z);
+
+      const swayScale = 1 - this.adsBlend * 0.75;
+      const swayX = Math.cos(this.walkBobPhase) * 0.008 * swayScale;
+      const swayY = Math.abs(Math.sin(this.walkBobPhase)) * 0.007 * swayScale;
+      const stanceRoll =
+        (this.stance === 'prone' ? 0.22 : this.stance === 'crouch' ? 0.09 : 0) * (1 - this.adsBlend);
+      const stanceDip =
+        (this.stance === 'prone' ? -0.025 : this.stance === 'crouch' ? -0.012 : 0) * (1 - this.adsBlend);
 
       this.weaponAnchor.position.set(
-        THREE.MathUtils.lerp(hipPos.x, adsPos.x, this.adsBlend) + (isMoving ? swayX : 0),
-        THREE.MathUtils.lerp(hipPos.y, adsPos.y, this.adsBlend) - (isMoving ? swayY : 0),
-        THREE.MathUtils.lerp(hipPos.z, adsPos.z, this.adsBlend)
+        THREE.MathUtils.lerp(_vecA.x, _vecB.x, this.adsBlend) +
+          (isMoving ? swayX : 0) +
+          holsterBlendOffset * 0.05,
+        THREE.MathUtils.lerp(_vecA.y, _vecB.y, this.adsBlend) -
+          (isMoving ? swayY : 0) +
+          stanceDip +
+          this.stanceAnimImpulse * 0.35 -
+          holsterBlendOffset * 0.19,
+        THREE.MathUtils.lerp(_vecA.z, _vecB.z, this.adsBlend) + holsterBlendOffset * 0.06
+      );
+      this.weaponAnchor.rotation.set(
+        -holsterBlendOffset * 0.45 + this.stanceAnimImpulse * 0.75,
+        0,
+        stanceRoll - holsterBlendOffset * 0.22
       );
       rig.mixer.update(dt);
 
@@ -842,7 +1049,9 @@ export class FpsEngine {
 
     if (this.input.virtualInput.reloadQueued) {
       this.input.virtualInput.reloadQueued = false;
-      this.tryStartReload(spec, rig);
+      if (!isSwitching) {
+        this.tryStartReload(spec, rig);
+      }
     }
 
     if (this.reloading) {
@@ -858,7 +1067,7 @@ export class FpsEngine {
 
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     const wantsFire = (this.input.mouseFireDown || this.input.virtualInput.firing) && playerAlive;
-    if (wantsFire && !this.reloading && this.fireCooldown <= 0) {
+    if (wantsFire && !this.reloading && !isSwitching && this.fireCooldown <= 0) {
       const ammo = this.ammoState[this.activeWeaponId];
       const consumed = consumeAmmo(ammo);
       if (consumed.fired) {
@@ -870,7 +1079,7 @@ export class FpsEngine {
       }
     }
 
-    // 4. Sincronizar bots, eventos de combate y casquillos desde Rust WASM
+    // 5. Sincronizar bots, eventos de combate y casquillos desde Rust WASM
     const botData = this.world.get_bot_data();
     const events = this.world.get_events();
     const diffProfile = getBotDifficultyProfile(
@@ -882,7 +1091,8 @@ export class FpsEngine {
       dt,
       this.assets,
       this.shadowsEnabled,
-      diffProfile.turnSpeedRad
+      diffProfile.turnSpeedRad,
+      this.maxAnisotropy
     );
     this.botVisuals.processEvents(events, botData, px, pz, effectiveYaw, playerAlive, {
       onPlayerHurt: (flash) => {
@@ -929,7 +1139,7 @@ export class FpsEngine {
     if (rig?.clips['Reload']) {
       rig.clips['Reload'].reset().play();
     }
-    soundEngine.playReloadSequence(this.activeWeaponId);
+    soundEngine.playReloadSequence(this.activeWeaponId, spec.soundProfile);
   }
 
   private executePlayerShot(
@@ -941,7 +1151,7 @@ export class FpsEngine {
     if (!this.world || !this.luaRuntime) return;
     this.shotsFired += 1;
 
-    const spread = computeWeaponSpread(spec, isMoving, isAds, this.recoilBloom);
+    const spread = computeWeaponSpread(spec, isMoving, isAds, this.recoilBloom, this.stance);
     const effectiveYaw = this.yaw + this.recoilYaw;
     const effectivePitch = THREE.MathUtils.clamp(this.pitch + this.recoilPitch, -1.46, 1.46);
     const wasmHasElevation =
@@ -976,8 +1186,9 @@ export class FpsEngine {
     const hz = res[3];
     const killedBotId = Math.round(res[7]);
 
-    this.recoilPitch += spec.recoilPitch * (isAds ? 0.65 : 1.0);
-    this.recoilYaw += (Math.random() - 0.5) * spec.recoilYaw * 2;
+    const stanceRecoilMult = this.stance === 'prone' ? 0.62 : this.stance === 'crouch' ? 0.8 : 1.0;
+    this.recoilPitch += spec.recoilPitch * (isAds ? 0.65 : 1.0) * stanceRecoilMult;
+    this.recoilYaw += (Math.random() - 0.5) * spec.recoilYaw * 2 * stanceRecoilMult;
     this.recoilBloom = Math.min(0.045, this.recoilBloom + 0.0075);
 
     soundEngine.playGunshot(spec.soundProfile, 0);
@@ -1055,20 +1266,35 @@ export class FpsEngine {
     const headshots = this.world.player_headshots();
     const wTeam = this.world.winner_team();
 
+    const weaponsSnapshot: Record<WeaponId, WeaponAmmoState> = {};
+    const weaponMeta: Record<WeaponId, WeaponHudMeta> = {};
+    for (const id of this.luaRuntime.weaponOrder) {
+      const wSpec = this.luaRuntime.weapons[id];
+      const ammo = this.ammoState[id] ?? { mag: wSpec.magSize, reserve: wSpec.reserveMax };
+      weaponsSnapshot[id] = { ...ammo };
+      weaponMeta[id] = {
+        name: wSpec.name,
+        category: wSpec.category,
+        adsFov: wSpec.adsFov,
+        slot: wSpec.slot,
+      };
+    }
+
     this.onHudUpdate({
       hp: Math.round(this.world.player_hp()),
       maxHp: 100,
       alive: this.world.player_alive(),
       respawnRemaining: Math.max(0, this.world.player_respawn()),
       activeWeapon: this.activeWeaponId,
-      weapons: {
-        ak47: { ...this.ammoState.ak47 },
-        glock18: { ...this.ammoState.glock18 },
-      },
+      weaponOrder: [...this.luaRuntime.weaponOrder],
+      weaponMeta,
+      weapons: weaponsSnapshot,
+      switchingWeapon: this.switchPhase !== 'idle',
+      stance: this.stance,
       reloading: this.reloading,
       reloadProgress: this.reloading ? 1 - Math.max(0, this.reloadTimer / spec.reloadDuration) : 0,
       ads: this.adsBlend > 0.35,
-      crosshairSpread: computeWeaponSpread(spec, false, this.adsBlend > 0.5, this.recoilBloom),
+      crosshairSpread: computeWeaponSpread(spec, false, this.adsBlend > 0.5, this.recoilBloom, this.stance),
       hitmarkerKind: this.hitmarkerKind,
       damageFlash: this.damageFlash,
       alliedScore: this.world.allied_score(),

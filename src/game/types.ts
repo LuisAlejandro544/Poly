@@ -18,6 +18,7 @@ export type TouchMode = 'auto' | 'always' | 'off';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type FpsLimit = 30 | 60;
 export type BotDifficulty = 'recruit' | 'tactical' | 'veteran' | 'elite';
+export type PlayerStance = 'stand' | 'crouch' | 'prone';
 
 export interface ColliderBox {
   minX: number;
@@ -65,6 +66,13 @@ export interface WeaponAmmoState {
   reserve: number;
 }
 
+export interface WeaponHudMeta {
+  name: string;
+  category: string;
+  adsFov: number;
+  slot: number;
+}
+
 export interface KillFeedItem {
   id: number;
   killer: string;
@@ -88,7 +96,11 @@ export interface HudSnapshot {
   alive: boolean;
   respawnRemaining: number;
   activeWeapon: WeaponId;
+  weaponOrder: WeaponId[];
+  weaponMeta: Record<WeaponId, WeaponHudMeta>;
   weapons: Record<WeaponId, WeaponAmmoState>;
+  switchingWeapon: boolean;
+  stance: PlayerStance;
   reloading: boolean;
   reloadProgress: number;
   ads: boolean;
@@ -129,4 +141,7 @@ export interface VirtualInputState {
   ads: boolean;
   reloadQueued: boolean;
   switchWeaponQueued: WeaponId | null;
+  crouchToggleQueued?: boolean;
+  proneToggleQueued?: boolean;
+  stanceRequested?: PlayerStance | null;
 }

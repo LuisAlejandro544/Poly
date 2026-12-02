@@ -168,4 +168,11 @@ def build_glock18(out_dir=None):
         ],
     }, fps=30)
 
+    record_nla_clip("Holster", {
+        root: [
+            (0, (0, 0, 0), (0, 0, 0)),
+            (6, (0.03, -0.04, -0.16), (-36, 8, -12)),
+        ],
+    }, fps=30)
+
     export_glb(os.path.join(target_dir, "pistol_9mm.glb"), export_animations=True)

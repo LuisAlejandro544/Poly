@@ -28,6 +28,7 @@ import type { WeaponSpec } from '../lua/luaRuntime';
 
 const MOCK_AK: WeaponSpec = {
   id: 'ak47',
+  slot: 1,
   name: 'AK-47',
   category: 'Fusil',
   modelUrl: '/models/rifle_762.glb',
@@ -45,6 +46,10 @@ const MOCK_AK: WeaponSpec = {
   recoilYaw: 0.014,
   adsFov: 54,
   drawTime: 0.45,
+  holsterTime: 0.25,
+  armoryScale: 1.65,
+  hipPos: { x: 0.23, y: -0.22, z: -0.44 },
+  adsPos: { x: 0.0, y: -0.155, z: -0.35 },
   shellVelocity: { x: 2.6, y: 2.2, z: 0.35 },
   soundProfile: 'rifle_762',
   dps: 340,
@@ -73,20 +78,28 @@ test('reload validation and ammo transfer obey magazine capacity', () => {
   assert.deepEqual(partialReload, { mag: 18, reserve: 0 });
 });
 
-test('ADS tightens spread while movement and bloom widen it', () => {
-  const hipStill = computeWeaponSpread(MOCK_AK, false, false, 0);
-  const adsStill = computeWeaponSpread(MOCK_AK, false, true, 0);
-  const hipMove = computeWeaponSpread(MOCK_AK, true, false, 0.02);
-  assert.ok(adsStill < hipStill);
-  assert.ok(hipMove > hipStill);
+test('ADS and crouch/prone stances tighten spread while movement and bloom widen it', () => {
+  const hipStand = computeWeaponSpread(MOCK_AK, false, false, 0, 'stand');
+  const hipCrouch = computeWeaponSpread(MOCK_AK, false, false, 0, 'crouch');
+  const hipProne = computeWeaponSpread(MOCK_AK, false, false, 0, 'prone');
+  const adsStill = computeWeaponSpread(MOCK_AK, false, true, 0, 'stand');
+  const hipMove = computeWeaponSpread(MOCK_AK, true, false, 0.02, 'stand');
+  assert.ok(hipProne < hipCrouch);
+  assert.ok(hipCrouch < hipStand);
+  assert.ok(adsStill < hipStand);
+  assert.ok(hipMove > hipStand);
 });
 
-test('accuracy, clock formatting, and weapon toggle behave accurately', () => {
+test('accuracy, clock formatting, and extensible weapon cycle behave accurately', () => {
   assert.equal(computeAccuracyPercent(0, 0), 0);
   assert.equal(computeAccuracyPercent(40, 15), 38);
   assert.equal(formatMatchClock(125), '02:05');
-  assert.equal(getNextWeaponId('ak47'), 'glock18');
+  assert.equal(getNextWeaponId('ak47'), 'mp40');
+  assert.equal(getNextWeaponId('mp40'), 'awm');
+  assert.equal(getNextWeaponId('awm'), 'glock18');
   assert.equal(getNextWeaponId('glock18'), 'ak47');
+  assert.equal(getNextWeaponId('glock18', ['ak47', 'mp40', 'awm', 'glock18', 'custom_lmg']), 'custom_lmg');
+  assert.equal(getNextWeaponId('custom_lmg', ['ak47', 'mp40', 'awm', 'glock18', 'custom_lmg']), 'ak47');
 });
 
 test('graphics quality profiles scale shadows, pixel ratio, and pools safely', () => {
@@ -185,13 +198,17 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds and migrate bo
   assert.equal(migrated.botDifficulty, 'tactical');
 });
 
-test('createFullAmmoState resets magazine and reserve for all weapons on respawn', () => {
+test('createFullAmmoState resets magazine and reserve for extensible Lua weapons on respawn', () => {
   const full = createFullAmmoState({
     ak47: { magSize: 30, reserveMax: 150 },
+    mp40: { magSize: 32, reserveMax: 160 },
+    awm: { magSize: 5, reserveMax: 25 },
     glock18: { magSize: 20, reserveMax: 120 },
   });
   assert.deepEqual(full, {
     ak47: { mag: 30, reserve: 150 },
+    mp40: { mag: 32, reserve: 160 },
+    awm: { mag: 5, reserve: 25 },
     glock18: { mag: 20, reserve: 120 },
   });
 });
@@ -258,6 +275,8 @@ test('alpha-latest manifest parser filters unsafe paths and validates URLs', () 
   assert.equal(isSafeAlphaLogicalPath('wasm/tactical_core_bg.wasm'), true);
   assert.equal(isSafeAlphaLogicalPath('web/alpha-app.js'), true);
   assert.equal(isSafeAlphaLogicalPath('web/alpha-app.css'), true);
+  assert.equal(isSafeAlphaLogicalPath('scripts/weapons.lua'), true);
+  assert.equal(isSafeAlphaLogicalPath('config/metropolitanoColliders.json'), true);
   assert.equal(isSafeAlphaLogicalPath('models/metropolitano.glb'), true);
   assert.equal(isSafeAlphaLogicalPath('audio/ak47_shot.ogg'), true);
   assert.equal(isSafeAlphaLogicalPath('../secret.wasm'), false);
@@ -266,6 +285,8 @@ test('alpha-latest manifest parser filters unsafe paths and validates URLs', () 
   assert.equal(getAlphaCategoryFromPath('wasm/tactical_core_bg.wasm'), 'wasm');
   assert.equal(getAlphaCategoryFromPath('web/alpha-app.js'), 'web');
   assert.equal(getAlphaCategoryFromPath('web/alpha-app.css'), 'web');
+  assert.equal(getAlphaCategoryFromPath('scripts/weapons.lua'), 'scripts');
+  assert.equal(getAlphaCategoryFromPath('config/metropolitanoColliders.json'), 'scripts');
   assert.equal(getAlphaCategoryFromPath('models/rifle_762.glb'), 'models');
   assert.equal(getAlphaCategoryFromPath('audio/ui_click.ogg'), 'audio');
   assert.equal(getAlphaCategoryFromPath('other/file.txt'), null);

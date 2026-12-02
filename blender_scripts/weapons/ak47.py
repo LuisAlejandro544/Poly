@@ -202,4 +202,11 @@ def build_ak47(out_dir=None):
         ],
     }, fps=30)
 
+    record_nla_clip("Holster", {
+        root: [
+            (0, (0, 0, 0), (0, 0, 0)),
+            (7, (0.04, -0.06, -0.18), (-34, 10, -10)),
+        ],
+    }, fps=30)
+
     export_glb(os.path.join(target_dir, "rifle_762.glb"), export_animations=True)

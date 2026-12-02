@@ -10,6 +10,7 @@ import type {
   FpsLimit,
   GameSettings,
   GraphicsQuality,
+  PlayerStance,
   ScreenState,
   WalkableSurface,
   WeaponAmmoState,
@@ -74,10 +75,12 @@ export function computeWeaponSpread(
   spec: WeaponSpec,
   isMoving: boolean,
   isAds: boolean,
-  recoilBloom: number
+  recoilBloom: number,
+  stance: PlayerStance = 'stand'
 ): number {
-  const base = isAds ? spec.adsSpread : spec.baseSpread;
-  const moveBonus = isMoving ? spec.moveSpread * (isAds ? 0.45 : 1.0) : 0;
+  const stanceFactor = stance === 'prone' ? 0.56 : stance === 'crouch' ? 0.78 : 1.0;
+  const base = (isAds ? spec.adsSpread : spec.baseSpread) * (isAds ? 1.0 : stanceFactor);
+  const moveBonus = isMoving ? spec.moveSpread * (isAds ? 0.45 : 1.0) * stanceFactor : 0;
   return Math.min(0.095, base + moveBonus + recoilBloom);
 }
 
@@ -108,15 +111,17 @@ export function consumeAmmo(ammo: WeaponAmmoState): { next: WeaponAmmoState; fir
 }
 
 /**
- * Restaura munición completa (cargador + reserva máxima) para todas las armas al iniciar o reaparecer.
+ * Restaura munición completa (cargador + reserva máxima) para todas las armas cargadas en Lua.
  */
 export function createFullAmmoState(
   weapons: Record<WeaponId, Pick<WeaponSpec, 'magSize' | 'reserveMax'>>
 ): Record<WeaponId, WeaponAmmoState> {
-  return {
-    ak47: { mag: weapons.ak47.magSize, reserve: weapons.ak47.reserveMax },
-    glock18: { mag: weapons.glock18.magSize, reserve: weapons.glock18.reserveMax },
-  };
+  const result: Record<WeaponId, WeaponAmmoState> = {};
+  for (const [id, spec] of Object.entries(weapons)) {
+    if (!spec) continue;
+    result[id] = { mag: spec.magSize, reserve: spec.reserveMax };
+  }
+  return result;
 }
 
 /**
@@ -224,8 +229,14 @@ export function formatMatchClock(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export function getNextWeaponId(current: WeaponId): WeaponId {
-  return current === 'ak47' ? 'glock18' : 'ak47';
+export function getNextWeaponId(
+  current: WeaponId,
+  orderedIds: WeaponId[] = ['ak47', 'mp40', 'awm', 'glock18']
+): WeaponId {
+  const list = orderedIds.length > 0 ? orderedIds : ['ak47', 'glock18'];
+  const idx = list.indexOf(current);
+  if (idx < 0) return list[0];
+  return list[(idx + 1) % list.length];
 }
 
 export function clampFpsLimit(value: number): FpsLimit {
@@ -365,7 +376,7 @@ export function sanitizeGameSettings(
   };
 }
 
-export type AlphaReleaseCategory = 'wasm' | 'web' | 'models' | 'audio';
+export type AlphaReleaseCategory = 'wasm' | 'web' | 'models' | 'audio' | 'scripts';
 
 export interface AlphaReleaseManifestFile {
   assetName: string;
@@ -385,7 +396,7 @@ export function isSafeAlphaLogicalPath(logicalPath: string): boolean {
   if (!logicalPath || logicalPath.startsWith('/') || logicalPath.includes('..') || logicalPath.includes('\\')) {
     return false;
   }
-  return /^(wasm\/[a-zA-Z0-9_.-]+\.wasm|web\/[a-zA-Z0-9_.-]+\.(js|css)|models\/[a-zA-Z0-9_.-]+\.glb|audio\/[a-zA-Z0-9_.-]+\.ogg)$/.test(
+  return /^(wasm\/[a-zA-Z0-9_.-]+\.wasm|web\/[a-zA-Z0-9_.-]+\.(js|css)|models\/[a-zA-Z0-9_.-]+\.glb|audio\/[a-zA-Z0-9_.-]+\.ogg|scripts\/[a-zA-Z0-9_.-]+\.lua|config\/[a-zA-Z0-9_.-]+\.json)$/.test(
     logicalPath
   );
 }
@@ -397,6 +408,12 @@ export function getAlphaCategoryFromPath(logicalPath: string): AlphaReleaseCateg
   }
   if (logicalPath.startsWith('models/') && logicalPath.endsWith('.glb')) return 'models';
   if (logicalPath.startsWith('audio/') && logicalPath.endsWith('.ogg')) return 'audio';
+  if (
+    (logicalPath.startsWith('scripts/') && logicalPath.endsWith('.lua')) ||
+    (logicalPath.startsWith('config/') && logicalPath.endsWith('.json'))
+  ) {
+    return 'scripts';
+  }
   return null;
 }
 

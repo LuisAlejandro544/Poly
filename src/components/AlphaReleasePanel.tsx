@@ -12,6 +12,7 @@ import {
   Code2,
   Cpu,
   Download,
+  FileCode,
   HardDrive,
   RefreshCw,
   RotateCcw,
@@ -52,6 +53,7 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
   const [selectedCategories, setSelectedCategories] = useState<Record<AlphaReleaseCategory, boolean>>({
     wasm: true,
     web: true,
+    scripts: true,
     models: true,
     audio: true,
   });
@@ -115,11 +117,11 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
 
   const handleDownloadRelease = async () => {
     if (!releaseState.acceptedTerms || busy) return;
-    const activeCats = (['wasm', 'web', 'models', 'audio'] as AlphaReleaseCategory[]).filter(
+    const activeCats = (['wasm', 'web', 'scripts', 'models', 'audio'] as AlphaReleaseCategory[]).filter(
       (c) => selectedCategories[c]
     );
     if (activeCats.length === 0) {
-      setStatusMsg('Selecciona al menos una categoría (WASM, React/JS, .glb o .ogg) para descargar.');
+      setStatusMsg('Selecciona al menos una categoría (WASM, React/JS, scripts Lua, .glb o .ogg) para descargar.');
       setStatusIsError(true);
       return;
     }
@@ -139,7 +141,10 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
       void fetchNativeStorageStats().then(setStorageStats);
       const changedStartupAssets =
         res.downloadedCount > 0 &&
-        (activeCats.includes('wasm') || activeCats.includes('web') || activeCats.includes('models'));
+        (activeCats.includes('wasm') ||
+          activeCats.includes('web') ||
+          activeCats.includes('scripts') ||
+          activeCats.includes('models'));
       setNeedsRestartHint(changedStartupAssets);
       const shaLabel = res.manifest.commitSha ? ` (${res.manifest.commitSha})` : '';
       const skippedText = res.skippedCount > 0 ? ` · ${res.skippedCount} sin cambios` : '';
@@ -148,7 +153,7 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
           ? `Todo al día (${res.skippedCount} archivos ya coinciden con alpha-latest${shaLabel}).`
           : `Descargados ${res.downloadedCount} archivos nuevos de alpha-latest${shaLabel}${skippedText}. ${
               changedStartupAssets
-                ? 'Pulsa "Reiniciar motor" para aplicar .wasm / React .js / .glb.'
+                ? 'Pulsa "Reiniciar motor" para aplicar .wasm / React .js / Lua / .glb.'
                 : 'Audio .ogg aplicado en vivo.'
             }`
       );
@@ -206,7 +211,8 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
           <p>
             Descarga únicamente los archivos nuevos o modificados compilados manualmente en GitHub Actions
             (motor Rust <span className="font-mono-tabular text-amber-300">.wasm</span>, interfaz React{' '}
-            <span className="font-mono-tabular text-amber-300">.js/.css</span>, modelos{' '}
+            <span className="font-mono-tabular text-amber-300">.js/.css</span>, scripts{' '}
+            <span className="font-mono-tabular text-amber-300">.lua/.json</span>, modelos{' '}
             <span className="font-mono-tabular text-amber-300">.glb</span> y audio{' '}
             <span className="font-mono-tabular text-amber-300">.ogg</span>) desde{' '}
             <a
@@ -259,7 +265,7 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
       </div>
 
       {/* Selector de paquetes a descargar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
         <label className="flex items-center gap-2.5 p-3 bg-slate-900/60 border border-white/10 cursor-pointer select-none text-xs">
           <input
             type="checkbox"
@@ -280,6 +286,17 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
           />
           <Code2 className="w-4 h-4 text-violet-400 shrink-0" />
           <span className="text-slate-200 font-semibold">React / UI (.js/.css)</span>
+        </label>
+
+        <label className="flex items-center gap-2.5 p-3 bg-slate-900/60 border border-white/10 cursor-pointer select-none text-xs">
+          <input
+            type="checkbox"
+            checked={selectedCategories.scripts}
+            onChange={() => toggleCategory('scripts')}
+            className="w-4 h-4 accent-amber-500 cursor-pointer"
+          />
+          <FileCode className="w-4 h-4 text-amber-300 shrink-0" />
+          <span className="text-slate-200 font-semibold">Scripts Lua &amp; Mapa</span>
         </label>
 
         <label className="flex items-center gap-2.5 p-3 bg-slate-900/60 border border-white/10 cursor-pointer select-none text-xs">
@@ -334,7 +351,9 @@ export const AlphaReleasePanel: React.FC<AlphaReleasePanelProps> = ({
           className="mt-0.5 w-4 h-4 accent-sky-400"
         />
         <span className="text-xs sm:text-sm text-slate-300">
-          Usar los archivos descargados de alpha-latest (.wasm, React .js, .glb, .ogg) al iniciar el juego.
+          Activar Alpha automático al arrancar: busca y descarga lo último de{' '}
+          <span className="font-mono-tabular text-sky-300">alpha-latest</span> antes de iniciar la app y
+          reinicia el motor automáticamente si hubo cambios en WebAssembly (.wasm).
         </span>
       </label>
 

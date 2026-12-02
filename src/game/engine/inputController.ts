@@ -1,6 +1,6 @@
 /**
- * Controlador de entradas unificado (teclado, ratón, PointerLock, resize y controles táctiles).
- * Mantiene los listeners globales aislados del bucle principal del motor 3D.
+ * Controlador de entradas unificado (teclado, ratón, rueda, PointerLock, resize y controles táctiles).
+ * Soporta selección dinámica de armas (1-9 / Q / Rueda) y posturas tácticas (Agachar C / Acostarse Z).
  */
 
 import * as THREE from 'three';
@@ -12,6 +12,7 @@ import { soundEngine } from '../../audio/soundEngine';
 export interface InputControllerHost {
   getScreenState: () => ScreenState;
   getActiveWeaponId: () => WeaponId;
+  getWeaponOrder: () => WeaponId[];
   getTouchMode: () => 'auto' | 'always' | 'off';
   getCanvasElement: () => HTMLCanvasElement;
   getMountElement: () => HTMLElement;
@@ -35,11 +36,15 @@ export class FpsInputController {
     ads: false,
     reloadQueued: false,
     switchWeaponQueued: null,
+    crouchToggleQueued: false,
+    proneToggleQueued: false,
+    stanceRequested: null,
   };
 
   private mouseDragLooking = false;
   private lastMouseX = 0;
   private lastMouseY = 0;
+  private lastWheelSwitchMs = 0;
   private cleanupListeners: () => void = () => {};
 
   constructor(host: InputControllerHost) {
@@ -52,6 +57,9 @@ export class FpsInputController {
     this.mouseAdsDown = false;
     this.virtualInput.firing = false;
     this.virtualInput.ads = false;
+    this.virtualInput.crouchToggleQueued = false;
+    this.virtualInput.proneToggleQueued = false;
+    this.virtualInput.stanceRequested = null;
   }
 
   public setVirtualInput(patch: Partial<VirtualInputState>): void {
@@ -89,12 +97,21 @@ export class FpsInputController {
         }
         if (code === 'KeyR') {
           this.virtualInput.reloadQueued = true;
-        } else if (code === 'Digit1') {
-          this.virtualInput.switchWeaponQueued = 'ak47';
-        } else if (code === 'Digit2') {
-          this.virtualInput.switchWeaponQueued = 'glock18';
+        } else if (code.startsWith('Digit')) {
+          const slotIdx = Number(code.slice(5)) - 1;
+          const order = host.getWeaponOrder();
+          if (Number.isInteger(slotIdx) && slotIdx >= 0 && slotIdx < order.length) {
+            this.virtualInput.switchWeaponQueued = order[slotIdx];
+          }
         } else if (code === 'KeyQ') {
-          this.virtualInput.switchWeaponQueued = getNextWeaponId(host.getActiveWeaponId());
+          this.virtualInput.switchWeaponQueued = getNextWeaponId(
+            host.getActiveWeaponId(),
+            host.getWeaponOrder()
+          );
+        } else if (code === 'KeyC') {
+          this.virtualInput.crouchToggleQueued = true;
+        } else if (code === 'KeyZ' || code === 'ControlLeft') {
+          this.virtualInput.proneToggleQueued = true;
         } else if (code === 'Space') {
           this.virtualInput.jumpQueued = true;
         }
@@ -168,6 +185,19 @@ export class FpsInputController {
       }
     };
 
+    const onWheel = (e: WheelEvent) => {
+      if (host.getScreenState() !== 'playing' || !this.pointerLocked) return;
+      const now = performance.now();
+      if (now - this.lastWheelSwitchMs < 140 || Math.abs(e.deltaY) < 4) return;
+      const order = host.getWeaponOrder();
+      if (order.length <= 1) return;
+      this.lastWheelSwitchMs = now;
+      const idx = Math.max(0, order.indexOf(host.getActiveWeaponId()));
+      const dir = e.deltaY > 0 ? 1 : -1;
+      const nextIdx = (idx + dir + order.length) % order.length;
+      this.virtualInput.switchWeaponQueued = order[nextIdx];
+    };
+
     const onContextMenu = (e: MouseEvent) => {
       if (host.getScreenState() === 'playing') e.preventDefault();
     };
@@ -187,6 +217,7 @@ export class FpsInputController {
     window.addEventListener('mousedown', onMouseDown);
     window.addEventListener('mouseup', onMouseUp);
     window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('resize', onResize);
 
@@ -199,6 +230,7 @@ export class FpsInputController {
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('wheel', onWheel);
       window.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('resize', onResize);
     };

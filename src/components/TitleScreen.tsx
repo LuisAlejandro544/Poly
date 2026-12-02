@@ -110,7 +110,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <Crosshair className="w-5 h-5 text-amber-400 shrink-0" />
               <span className="font-display text-xl font-bold tracking-wide">ARMERÍA 3D</span>
             </div>
-            <span className="text-xs text-slate-400">AK-47 · Glock 18</span>
+            <span className="text-xs text-slate-400">AK-47 · MP40 · AWM · Glock 18</span>
           </button>
 
           <button

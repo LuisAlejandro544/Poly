@@ -1,20 +1,31 @@
 /**
  * Controles táctiles ergonómicos optimizados para móvil horizontal (Landscape).
- * Utiliza seguimiento independiente por pointerId para multitáctil real:
- * - Joystick analógico amplio en la esquina inferior izquierda (esprinta al empujar al borde).
- * - Superficie derecha fluida de apuntado por arrastre.
- * - Botón principal FUEGO de gran tamaño en esquina inferior derecha con seguimiento de mira.
- * - Botones táctiles grandes y espaciados (ADS, Recargar, Saltar y Cambio de Arma).
+ * Incluye:
+ * - Joystick analógico amplio izquierdo (esprinta al empujar al borde).
+ * - Zona derecha de apuntado por arrastre.
+ * - Botón FUEGO + MIRA + RECARGAR + SALTAR + Cambio de arma extensible.
+ * - Botones táctiles dedicados de postura: AGACHAR y ACOSTAR (con retorno fluido al tocar de nuevo).
  */
 
 import React, { useRef, useState } from 'react';
-import { Crosshair, Flame, RotateCw, ArrowUp, RefreshCw } from 'lucide-react';
-import type { VirtualInputState } from '../game/types';
+import {
+  ArrowDown,
+  ArrowUp,
+  Crosshair,
+  Flame,
+  Minus,
+  RefreshCw,
+  RotateCw,
+} from 'lucide-react';
+import type { PlayerStance, VirtualInputState, WeaponHudMeta } from '../game/types';
 import type { WeaponId } from '../lua/luaRuntime';
 import { getNextWeaponId } from '../game/rules';
 
 interface TouchControlsProps {
   activeWeapon: WeaponId;
+  weaponOrder: WeaponId[];
+  weaponMeta: Record<WeaponId, WeaponHudMeta>;
+  stance: PlayerStance;
   adsActive: boolean;
   onVirtualInput: (patch: Partial<VirtualInputState>) => void;
   onLookDelta: (dx: number, dy: number) => void;
@@ -22,6 +33,9 @@ interface TouchControlsProps {
 
 export const TouchControls: React.FC<TouchControlsProps> = ({
   activeWeapon,
+  weaponOrder,
+  weaponMeta,
+  stance,
   adsActive,
   onVirtualInput,
   onLookDelta,
@@ -37,6 +51,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   const fireLast = useRef({ x: 0, y: 0 });
 
   const MAX_JOY_RADIUS = 52;
+  const nextWeaponId = getNextWeaponId(activeWeapon, weaponOrder);
+  const nextWeaponLabel = weaponMeta[nextWeaponId]?.name ?? nextWeaponId.toUpperCase();
 
   const handleJoyDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -45,7 +61,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignorado para eventos sintéticos o punteros ya liberados
+      // Ignorado para eventos sintéticos
     }
     const rect = e.currentTarget.getBoundingClientRect();
     joyCenter.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -85,7 +101,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     onVirtualInput({ moveX: 0, moveY: 0, sprint: false });
   };
 
-  // Zona derecha de apuntado por arrastre
   const handleLookDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (lookPointerId.current !== null) return;
     lookPointerId.current = e.pointerId;
@@ -110,7 +125,6 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     lookPointerId.current = null;
   };
 
-  // Botón de disparo con seguimiento simultáneo de mira
   const handleFireDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     firePointerId.current = e.pointerId;
@@ -167,6 +181,37 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         />
       </div>
 
+      {/* Botones táctiles de postura junto al lado izquierdo del pulgar derecho */}
+      <button
+        type="button"
+        aria-label="Agacharse o levantarse"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onVirtualInput({ crouchToggleQueued: true });
+        }}
+        className={`pointer-events-auto absolute left-6 bottom-[174px] w-14 h-14 flex flex-col items-center justify-center cursor-pointer ${
+          stance === 'crouch' ? 'engine-btn-primary' : 'engine-btn text-slate-200'
+        }`}
+      >
+        <ArrowDown className="w-5 h-5" />
+        <span className="text-[8px] font-bold leading-none mt-0.5">AGACHAR</span>
+      </button>
+
+      <button
+        type="button"
+        aria-label="Acostarse o levantarse"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          onVirtualInput({ proneToggleQueued: true });
+        }}
+        className={`pointer-events-auto absolute left-[92px] bottom-[174px] w-14 h-14 flex flex-col items-center justify-center cursor-pointer ${
+          stance === 'prone' ? 'engine-btn-primary' : 'engine-btn text-slate-200'
+        }`}
+      >
+        <Minus className="w-5 h-5" />
+        <span className="text-[8px] font-bold leading-none mt-0.5">ACOSTAR</span>
+      </button>
+
       {/* Gatillo principal amplio en la esquina inferior derecha */}
       <button
         type="button"
@@ -197,10 +242,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         <span className="text-[9px] font-bold leading-none mt-0.5">MIRA</span>
       </button>
 
-      {/* Saltar encima del gatillo */}
+      {/* Saltar / Levantarse encima del gatillo */}
       <button
         type="button"
-        aria-label="Saltar"
+        aria-label="Saltar o levantarse"
         onPointerDown={(e) => {
           e.stopPropagation();
           onVirtualInput({ jumpQueued: true });
@@ -208,7 +253,9 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         className="pointer-events-auto absolute right-7 bottom-[128px] w-15 h-15 engine-btn flex flex-col items-center justify-center text-slate-100 cursor-pointer"
       >
         <ArrowUp className="w-6 h-6" />
-        <span className="text-[9px] font-bold leading-none mt-0.5">SALTAR</span>
+        <span className="text-[9px] font-bold leading-none mt-0.5">
+          {stance === 'stand' ? 'SALTAR' : 'ARRIBA'}
+        </span>
       </button>
 
       {/* Recargar encima de MIRA */}
@@ -231,12 +278,12 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         aria-label="Cambiar arma"
         onPointerDown={(e) => {
           e.stopPropagation();
-          onVirtualInput({ switchWeaponQueued: getNextWeaponId(activeWeapon) });
+          onVirtualInput({ switchWeaponQueued: nextWeaponId });
         }}
         className="pointer-events-auto absolute right-[132px] bottom-[172px] h-11 px-3.5 engine-btn flex items-center gap-1.5 text-xs font-bold text-slate-100 cursor-pointer"
       >
         <RefreshCw className="w-3.5 h-3.5 text-amber-400" />
-        <span>{activeWeapon === 'ak47' ? 'GLOCK 18' : 'AK-47'}</span>
+        <span>{nextWeaponLabel}</span>
       </button>
     </div>
   );

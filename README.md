@@ -4,16 +4,18 @@ Juego de disparos táctico en primera persona (FPS) 3D móvil en formato horizon
 
 ## Stack Tecnológico
 
-- **Frontend / UI**: React 19 + TypeScript + Tailwind CSS v4 + Vite 8 (`src/App.tsx`, `src/components/`) con tipografías empaquetadas localmente (`@fontsource/*`), pantalla dedicada previa al despliegue (**`MatchSetupScreen.tsx`**) para elegir **Enemigos (1–8)**, **Aliados (0–6)**, **Dificultad IA (Recluta / Táctico / Veterano / Élite)** y **Objetivo de Bajas (10–40)** antes de entrar al combate, y selector en Ajustes de **Calidad Gráfica (Baja/Media/Alta)** + **Límite de FPS (30/60)** persistentes.
-- **Empaquetado Nativo (Tauri v2), Almacenamiento en Disco y Acabado Android**: `src-tauri/` (`tauri 2`, `tauri-plugin-opener 2`, `@tauri-apps/api`) con comandos Rust de disco (`save_dlc_text`, `load_dlc_text`, `save_dlc_bytes`, `load_dlc_bytes`, `delete_dlc_dir`, `get_storage_stats` en `src-tauri/src/lib.rs`) y `scripts/configure-android-manifest.mjs` para permisos, OpenGL ES 3.0, orientación `sensorLandscape`, modo inmersivo real en `MainActivity.kt`, puente HTTP nativo (`MetropolitanoNativeHttp`), manejo nativo del botón **Atrás** (`OnBackPressedCallback`), pausa automática en `onPause`/`onResume`, arranque oscuro `#0B0E12` sin destello blanco y Adaptive Icon (`ic_launcher_background.xml` + `ic_launcher_round.xml`).
-- **Canal Alpha Tester (GitHub Raw) y Alpha Release (`alpha-latest`)**:
-  - **Raw (`src/game/alphaRawUpdater.ts`)**: pestaña **ALPHA TESTER (RAW)** en Ajustes para descargar en vivo `weapons.lua`, `match_rules.lua` y `metropolitanoColliders.json` desde la rama `main` de `https://github.com/LuisAlejandro544/Poly` sin recompilar.
-  - **Release (`src/game/alphaReleaseUpdater.ts` + `src/components/AlphaReleasePanel.tsx` + `src/main.tsx`)**: pestaña **ALPHA RELEASE** en Ajustes para descargar de forma **incremental por hash SHA-256** desde el Pre-release `alpha-latest` la app React compilada (`alpha-app.js` / `alpha-app.css`), el núcleo WebAssembly (`tactical_core_bg.wasm`), modelos `.glb` y audios `.ogg` hacia disco nativo del APK (o IndexedDB en web), con validación de cabeceras y respaldo automático al bundle local.
-- **Renderizado 3D, Verticalidad y Destrucción Urbana**: Three.js (domo de cielo procedural con nubes y sol en `src/game/engine/skyAtmosphere.ts`, cubemap PBR IBL del cielo, mejora cromática/UV PBR para Glock 18 bitono, vehículos y edificios en `src/game/engine/pbrMaterialEnhancer.ts`, sombras direccionales `1024px`, rampas escalables hacia el techo del Metro, pasarelas metálicas elevadas, segundas plantas de los 4 edificios, cajas escalonadas, cráteres de explosión, barriles calcinados, escombros y varillas retorcidas en `src/game/engine/mapDestructionAndClimb.ts` + `src/game/engine/surfacePhysics.ts`) con optimización térmica móvil (pausa automática de `requestAnimationFrame` en menús/segundo plano, MSAA desactivado en móvil y escalado dinámico).
-- **Núcleo Físico e IA Táctica Humana A\* (Rust WASM)**: `rust-engine/` (`Edition 2024`, MSRV `1.100`, `wasm-bindgen 0.2.130`) gestiona colisiones AABB, raycasting, casquillos y una IA táctica calibrada (`set_ai_profile`, `turn_toward_yaw`, tiempo de reacción humano al avistar objetivo, estremecimiento de puntería al recibir disparos, búsqueda de cobertura dinámica según dificultad, flanqueo, grilla A* 72×72 y percepción acústica), además de restauración completa de munición (`createFullAmmoState`) en cada reaparición del jugador.
-- **Scripting en Vivo (Lua 5.5)**: `wasmoon@2.0.0-next.0` ejecutando Lua 5.5 sobre WebAssembly (`public/scripts/weapons.lua`, `public/scripts/match_rules.lua` con declaración `global math, string, table`) creando un estado `LuaEngine` limpio en cada evaluación/parche en vivo para evitar colisiones de globales.
-- **Audio Táctico**: Muestras reales `.ogg` (CC0) en `public/audio/` —incluyendo disparos y recarga normalizados de **Glock 18 9mm** y **AK-47 7.62mm**— decodificadas con Web Audio API, atenuación 3D por distancia y paneo estéreo posicional (`src/audio/soundEngine.ts`).
-- **Activos 3D**: Scripts reproducibles de Blender en `blender_scripts/` exportando `.glb` hacia `public/models/`.
+- **Frontend / UI y Arsenal Extensible**: React 19 + TypeScript + Tailwind CSS v4 + Vite 8 (`src/App.tsx`, `src/components/`) con tipografías empaquetadas localmente (`@fontsource/*`), pantalla dedicada previa al despliegue (**`MatchSetupScreen.tsx`**) para elegir **Enemigos (1–8)**, **Aliados (0–6)**, **Dificultad IA (Recluta / Táctico / Veterano / Élite)** y **Objetivo de Bajas (10–40)**, selector de **Calidad Gráfica (Baja/Media/Alta)** + **Límite de FPS (30/60)**, HUD dinámico desacoplado de armas fijas y mira telescópica mil-dot 10x para rifles de francotirador (`adsFov <= 35`).
+- **Arsenal Dinámico (`AK-47`, `MP40`, `AWM .338`, `Glock 18` + futuras armas)**: Todo el catálogo de armas en primera persona, estadísticas balísticas, ranura (`slot`), escalado de Armería y rutas `.glb` se define dinámicamente en `public/scripts/weapons.lua` sin acoplamiento rígido en TypeScript/HUD. Cada arma cuenta con animaciones NLA **`Idle`**, **`Fire`**, **`Reload`**, **`Draw`** (desenfunde) y **`Holster`** (enfunde).
+- **Empaquetado Nativo (Tauri v2), Almacenamiento en Disco y Acabado Android**: `src-tauri/` (`tauri 2`, `tauri-plugin-opener 2`, `@tauri-apps/api`) con comandos Rust de disco (`save_dlc_text`, `load_dlc_text`, `save_dlc_bytes`, `load_dlc_bytes`, `delete_dlc_dir`, `get_storage_stats` en `src-tauri/src/lib.rs`) y `scripts/configure-android-manifest.mjs` para permisos, OpenGL ES 3.0, orientación `sensorLandscape`, modo inmersivo real en `MainActivity.kt`, puente HTTP nativo (`MetropolitanoNativeHttp`), manejo nativo del botón **Atrás** (`OnBackPressedCallback`), pausa automática en `onPause`/`onResume`, arranque oscuro `#0B0E12` y Adaptive Icon.
+- **Canal Alpha Automático Pre-Arranque (`alpha-latest` y GitHub Raw)**:
+  - **Sincronización Automática al Iniciar (`src/main.tsx`)**: Si el usuario activó Alpha en Ajustes, antes de iniciar el juego se comprueba y descarga automáticamente lo último desde `alpha-latest` (y Raw si está activo), **reiniciando el motor automáticamente** si hubo cambio en WebAssembly (`.wasm`), sin requerir descargas manuales por separado ni romper el modo offline si no hay red.
+  - **Release (`src/game/alphaReleaseUpdater.ts` + `src/components/AlphaReleasePanel.tsx`)**: descarga incremental por hash SHA-256 desde el Pre-release `alpha-latest` de `alpha-app.js`/`alpha-app.css`, `tactical_core_bg.wasm`, scripts `.lua`/`metropolitanoColliders.json`, modelos `.glb` y audios `.ogg`.
+  - **Raw (`src/game/alphaRawUpdater.ts`)**: sincronización en vivo de `weapons.lua`, `match_rules.lua` y `metropolitanoColliders.json` desde la rama `main` de `https://github.com/LuisAlejandro544/Poly`.
+- **Renderizado 3D, Skins Militares, Posturas y Verticalidad**: Three.js con cielo procedural e IBL (`skyAtmosphere.ts`), pieles militares PBR en soldados aliados/hostiles (camuflaje digital/desierto, chaleco Kevlar Cordura, rostro visible con pasamontañas, rodilleras, cartucheras y visor IFF táctico en `pbrMaterialEnhancer.ts` + `build_soldier_bot.py`), posturas de **Agacharse (`Crouch`)**, **Acostarse (`Prone`)** y **Levantarse (`StandUp`)** con reducción de silueta/dispersión y altura de cámara física (`1.54m` / `0.98m` / `0.42m`), rampas escalables, pasarelas y destrucción urbana.
+- **Núcleo Físico e IA Táctica Humana A\* (Rust WASM)**: `rust-engine/` (`Edition 2024`, MSRV `1.100`, `wasm-bindgen 0.2.130`) gestiona colisiones AABB, raycasting con altura de mira dinámica (`set_player_eye_height`), casquillos e IA táctica A* 72×72 calibrable (`set_ai_profile`, tiempo de reacción, giro suave, cobertura dinámica).
+- **Scripting en Vivo (Lua 5.5)**: `wasmoon@2.0.0-next.0` ejecutando Lua 5.5 (`public/scripts/weapons.lua`, `public/scripts/match_rules.lua` con `global math, string, table`) creando un estado `LuaEngine` limpio por recarga.
+- **Audio Táctico**: Muestras reales `.ogg` (CC0) en `public/audio/` sintetizadas/adaptadas por perfil (`rifle_762`, `smg_9mm`, `sniper_338`, `pistol_9mm`), más efectos de desenfunde/enfunde en `src/audio/soundEngine.ts`.
+- **Activos 3D**: Scripts modulares de Blender en `blender_scripts/` generando `.glb` hacia `public/models/` (`rifle_762.glb`, `smg_mp40.glb`, `sniper_338.glb`, `pistol_9mm.glb`, `soldier_bot.glb`, `metropolitano.glb`, `shell_casing.glb`).
 
 ## Desarrollo Local
 
@@ -34,26 +36,15 @@ wasm-pack build --target web --out-dir ../src/wasm/pkg
 
 ### Compilar Android Debug APK y Paquete `alpha-latest` con GitHub Actions (100% Manual)
 
-Ambos workflows del repositorio se ejecutan **únicamente bajo demanda manual (`workflow_dispatch`)** para evitar compilaciones automáticas innecesarias:
+Ambos workflows se ejecutan **únicamente bajo demanda manual (`workflow_dispatch`)**:
 
-1. **`Build Android Debug APK` (`.github/workflows/android-debug-apk.yml`)**:
-   - Instala Node 22, JDK 17, Rust `stable` (`1.100+` con targets WASM + Android) y `wasm-pack`.
-   - Compila `rust-engine` hacia `src/wasm/pkg/` y valida los scripts Lua 5.5 + `npm run lint`.
-   - Inicializa `src-tauri/gen/android` (`npx tauri android init --ci --skip-targets-install`), inyecta permisos, `MainActivity.kt` inmersivo + `MetropolitanoNativeHttp` y temas vía `scripts/configure-android-manifest.mjs`, y compila dos APKs Debug ARM separados limpiando `jniLibs` entre compilaciones (sin arquitecturas x86/x86_64 de PC):
-     - **64 bits (`arm64-v8a`)**: `npx tauri android build --debug --apk --ci --target aarch64`
-     - **32 bits (`armeabi-v7a`)**: `npx tauri android build --debug --apk --ci --target armv7`
-   - Verifica las librerías nativas de cada APK y los publica en **Artifacts** (`metropolitano-android-arm64-debug-apk` y `metropolitano-android-armv7-debug-apk`).
+1. **`Build Android Debug APK` (`.github/workflows/android-debug-apk.yml`)**: compila `rust-engine`, valida Lua 5.5 + TypeScript y empaqueta los APKs Debug ARM (`arm64-v8a` y `armeabi-v7a`) con `MainActivity.kt` inmersivo + `MetropolitanoNativeHttp`.
+2. **`Build Alpha Latest Release` (`.github/workflows/alpha-latest-release.yml`)**: detecta cambios desde el tag `alpha-latest` previo y sube incrementalmente solo lo nuevo (`.wasm`, `alpha-app.js`/`alpha-app.css`, `.lua`, `metropolitanoColliders.json`, `.glb` y `.ogg`) junto con `alpha-manifest.json`.
 
-2. **`Build Alpha Latest Release` (`.github/workflows/alpha-latest-release.yml`)**:
-   - También se activa **solo manualmente (`workflow_dispatch`)**, con opción `force_rebuild_all` para forzar reconstrucción total si se necesita.
-   - Compara el tag `alpha-latest` previo contra `HEAD` (`detect-changes`) y **solo compila y sube lo que cambió**:
-     - Compila `rust-engine` hacia WebAssembly únicamente si cambió `rust-engine/` (o en la primera ejecución).
-     - Compila React/UI en un módulo ES autocontenido (`alpha-app.js` + `alpha-app.css` vía `VITE_ALPHA_BUNDLE=true`) únicamente si cambió `src/`, `index.html`, `package.json`, `vite.config.ts` o `rust-engine/` (reutilizando el glue `tactical_core*` del release si Rust no cambió).
-     - Empaqueta solo los `.glb`, `.ogg`, `.lua` y `metropolitanoColliders.json` nuevos o modificados, fusiona sus hashes SHA-256 con el `alpha-manifest.json` anterior y los publica con `--clobber` en el Pre-release **`alpha-latest`**.
+## Controles (Táctiles y Teclado/Ratón)
 
-## Controles Táctiles (Móvil Horizontal)
+- **Joystick Izquierdo / `WASD`**: Desliza para caminar; empuja al borde superior (o `Shift`) para esprintar automáticamente (levanta de postura si estabas agachado/acostado).
+- **Zona Derecha de Mira / Ratón**: Apunta con precisión y gira la cámara.
+- **Posturas (`AGACHAR` / `ACOSTAR` · teclas `C` / `Z` o `Ctrl`)**: Alterna entre de pie, agachado y acostado reduciendo la dispersión y la altura de cámara; **`SALTAR`/`ARRIBA` (`Espacio`)** levanta al operador o salta si ya está de pie.
+- **FUEGO / MIRA (ADS) / RECARGAR / CAMBIAR ARMA (`Q`, rueda o `1`–`9`)**: Con transiciones de **enfunde (`Holster`)** y **desenfunde (`Draw`)** entre `AK-47`, `MP40`, `AWM .338`, `Glock 18` y cualquier arma agregada en Lua.
 
-- **Joystick Izquierdo**: Desliza para caminar; empuja al borde superior para esprintar automáticamente.
-- **Zona Derecha de Mira**: Desliza el pulgar para apuntar con precisión.
-- **FUEGO**: Botón principal en la esquina inferior derecha; mantén pulsado y desliza el pulgar para seguir objetivos.
-- **MIRA (ADS) / RECARGAR / SALTAR / Cambio de Arma**: Botones ergonómicos agrupados en arco alrededor del pulgar derecho.

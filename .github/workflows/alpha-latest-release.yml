@@ -273,6 +273,8 @@ jobs:
             const mapLogicalPath = (name) => {
               if (name.endsWith('.wasm')) return 'wasm/' + name;
               if (name === 'alpha-app.js' || name === 'alpha-app.css') return 'web/' + name;
+              if (name.endsWith('.lua')) return 'scripts/' + name;
+              if (name === 'metropolitanoColliders.json') return 'config/' + name;
               if (name.endsWith('.glb')) return 'models/' + name;
               if (name.endsWith('.ogg')) return 'audio/' + name;
               return null;

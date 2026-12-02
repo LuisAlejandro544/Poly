@@ -46,6 +46,7 @@ pub struct TacticalWorld {
     player_kills: u32,
     player_deaths: u32,
     player_headshots: u32,
+    player_eye_height: f32,
 
     // Marcador y reglas (sincronizadas desde Lua)
     allied_score: u32,
@@ -90,6 +91,7 @@ impl TacticalWorld {
             player_kills: 0,
             player_deaths: 0,
             player_headshots: 0,
+            player_eye_height: EYE_HEIGHT,
             allied_score: 0,
             hostile_score: 0,
             target_score: target_score.max(1),
@@ -148,6 +150,7 @@ impl TacticalWorld {
         self.player_kills = 0;
         self.player_deaths = 0;
         self.player_headshots = 0;
+        self.player_eye_height = EYE_HEIGHT;
 
         self.casings.clear();
         self.event_buf.clear();
@@ -193,6 +196,10 @@ impl TacticalWorld {
         self.player_y = y.max(0.0);
     }
 
+    pub fn set_player_eye_height(&mut self, eye_height: f32) {
+        self.player_eye_height = eye_height.clamp(0.32, EYE_HEIGHT);
+    }
+
     pub fn set_player_look(&mut self, yaw: f32, pitch: f32) {
         self.player_yaw = yaw;
         self.player_pitch = pitch.clamp(-1.48, 1.48);
@@ -215,6 +222,7 @@ impl TacticalWorld {
                 self.player_vy = 0.0;
                 self.player_yaw = 0.0;
                 self.player_pitch = 0.0;
+                self.player_eye_height = EYE_HEIGHT;
             }
             return;
         }
@@ -262,7 +270,7 @@ impl TacticalWorld {
         }
 
         let ox = self.player_x;
-        let oy = self.player_y + EYE_HEIGHT;
+        let oy = self.player_y + self.player_eye_height;
         let oz = self.player_z;
 
         let r1 = (next_rand(&mut self.rng_state) - 0.5) * 2.0 * spread_rad;
