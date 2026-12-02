@@ -57,7 +57,7 @@ export const ControlsModal: React.FC<ControlsModalProps> = ({ onClose }) => {
               <strong className="text-slate-100">AGACHAR y ACOSTAR:</strong> Reduce tu silueta y mejora la precisión; toca de nuevo o pulsa ARRIBA para levantarte.
             </li>
             <li>
-              <strong className="text-slate-100">SALTAR y Cambio de Arma:</strong> Alterna con enfunde/desenfunde entre AK-47, MP40, AWM .338 y Glock 18.
+              <strong className="text-slate-100">SALTAR y Cambio de Arma:</strong> Alterna con enfunde/desenfunde entre AK-47, MP40, AWM .338, MG42 y Glock 18.
             </li>
           </ul>
         </div>

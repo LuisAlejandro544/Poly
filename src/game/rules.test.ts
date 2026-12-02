@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   applyReloadComplete,
   canStartReload,
+  checkConquestVictory,
   clampFpsLimit,
   computeAccuracyPercent,
   computeWeaponSpread,
@@ -11,6 +12,7 @@ import {
   formatBytesLabel,
   formatMatchClock,
   getAlphaCategoryFromPath,
+  getAvailableSpawnSectors,
   getBotDifficultyProfile,
   getEffectiveFrameIntervalMs,
   getGraphicsQualityProfile,
@@ -21,9 +23,12 @@ import {
   sampleWalkableSurfaceHeight,
   sanitizeGameSettings,
   shouldRunRenderLoop,
+  stepSectorCapture,
 } from './rules';
+import { FALLBACK_WEAPONS } from './defaults';
+import { TrenchWarfareSimulation } from './trenchWarfareEngine';
 import { resolveVerticalClimbStep } from './engine/surfacePhysics';
-import type { GameSettings, WalkableSurface } from './types';
+import type { GameSettings, SectorId, SectorOwner, SectorState, WalkableSurface } from './types';
 import type { WeaponSpec } from '../lua/luaRuntime';
 
 const MOCK_AK: WeaponSpec = {
@@ -158,6 +163,8 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds and migrate bo
   assert.equal(clampFpsLimit(120), 60);
 
   const defaults: GameSettings = {
+    gameMode: 'skirmish',
+    conquestPrimaryWeapon: 'ak47',
     sensitivity: 1.0,
     fov: 74,
     alliesCount: 4,
@@ -172,6 +179,8 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds and migrate bo
 
   const sanitized = sanitizeGameSettings(
     {
+      gameMode: 'conquest64',
+      conquestPrimaryWeapon: 'mg42',
       sensitivity: 99,
       fov: 10,
       alliesCount: -2,
@@ -183,6 +192,8 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds and migrate bo
     },
     defaults
   );
+  assert.equal(sanitized.gameMode, 'conquest64');
+  assert.equal(sanitized.conquestPrimaryWeapon, 'mg42');
   assert.equal(sanitized.sensitivity, 2.5);
   assert.equal(sanitized.fov, 60);
   assert.equal(sanitized.alliesCount, 0);
@@ -191,6 +202,12 @@ test('clampFpsLimit and sanitizeGameSettings enforce valid bounds and migrate bo
   assert.equal(sanitized.graphicsQuality, 'low');
   assert.equal(sanitized.fpsLimit, 30);
   assert.equal(sanitized.touchMode, 'always');
+
+  const fallbackPrimary = sanitizeGameSettings(
+    { conquestPrimaryWeapon: 'glock18' },
+    defaults
+  );
+  assert.equal(fallbackPrimary.conquestPrimaryWeapon, 'ak47');
 
   const migrated = sanitizeGameSettings({ botsPerTeam: 3 }, defaults);
   assert.equal(migrated.alliesCount, 3);
@@ -203,14 +220,98 @@ test('createFullAmmoState resets magazine and reserve for extensible Lua weapons
     ak47: { magSize: 30, reserveMax: 150 },
     mp40: { magSize: 32, reserveMax: 160 },
     awm: { magSize: 5, reserveMax: 25 },
+    mg42: { magSize: 100, reserveMax: 300 },
     glock18: { magSize: 20, reserveMax: 120 },
   });
   assert.deepEqual(full, {
     ak47: { mag: 30, reserve: 150 },
     mp40: { mag: 32, reserve: 160 },
     awm: { mag: 5, reserve: 25 },
+    mg42: { mag: 100, reserve: 300 },
     glock18: { mag: 20, reserve: 120 },
   });
+});
+
+function makeSector(id: SectorId, owner: SectorOwner, locked = false, stronghold = false): SectorState {
+  return {
+    id,
+    label: id,
+    subtitle: `Sector ${id}`,
+    x: 0,
+    z: 0,
+    radius: 12,
+    owner,
+    captureProgress: owner === 'invader' ? 1 : owner === 'defender' ? -1 : 0,
+    lockedUncapturable: locked,
+    isFinalStronghold: stronghold,
+    canPlayerSpawn: false,
+  };
+}
+
+test('conquest 64vs64 spawn sectors enforce uncapturable E and D1/D2 last-stand rules', () => {
+  const sectors: SectorState[] = [
+    makeSector('E', 'invader', true, false),
+    makeSector('A1', 'invader'),
+    makeSector('A2', 'invader'),
+    makeSector('B1', 'invader'),
+    makeSector('B2', 'invader'),
+    makeSector('C1', 'invader'),
+    makeSector('C2', 'invader'),
+    makeSector('D1', 'defender', false, true),
+    makeSector('D2', 'defender', false, true),
+  ];
+
+  assert.deepEqual(getAvailableSpawnSectors(sectors, 'defender'), ['D1', 'D2']);
+  assert.deepEqual(
+    getAvailableSpawnSectors(sectors, 'invader'),
+    ['E', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2']
+  );
+
+  // Punto E debe permanecer bajo dominio invasor incluso con defensores dentro
+  const lockedE = stepSectorCapture(sectors[0], 10, 0, 5);
+  assert.equal(lockedE.owner, 'invader');
+  assert.equal(lockedE.captureProgress, 1);
+
+  // Captura de A1 por invasores cuando dominan en número
+  let a1 = makeSector('A1', 'defender');
+  for (let i = 0; i < 40; i++) {
+    a1 = stepSectorCapture(a1, 0, 4, 0.25);
+  }
+  assert.equal(a1.owner, 'invader');
+  assert.equal(a1.captureProgress, 1);
+
+  // Sin alcanzar 6000 puntos ni conquista total, la partida sigue en curso
+  assert.equal(checkConquestVictory(sectors, 5995, 4500, 6000), null);
+  // Victoria al alcanzar 6000 puntos
+  assert.equal(checkConquestVictory(sectors, 6000, 4500, 6000), 'defender');
+  assert.equal(checkConquestVictory(sectors, 5200, 6000, 6000), 'invader');
+  // Victoria invasora si captura todos los sectores A1..D2
+  const allCaptured = sectors.map((s) => ({ ...s, owner: 'invader' as const }));
+  assert.equal(checkConquestVictory(allCaptured, 120, 40, 6000), 'invader');
+});
+
+test('conquest 64vs64 simulation awards +5 per elimination and +1 every 7s per occupied point up to 6000', () => {
+  const sim = new TrenchWarfareSimulation();
+  sim.resetMatch(FALLBACK_WEAPONS, 'tactical', 0.46, 8, 0, 6000, 5, 7, 'defender');
+  assert.equal(sim.maxScore, 6000);
+  assert.equal(sim.defenderScore, 0);
+  assert.equal(sim.invaderScore, 0);
+
+  // Eliminación de jugador otorga +5 puntos al bando contrario
+  sim.recordPlayerEliminated();
+  assert.equal(sim.invaderScore, 5);
+
+  // Tras 7s con los 8 sectores A1..D2 ocupados por defensores y 0 por invasores -> +8 pts a defensores
+  const noopCallbacks = {
+    onBotShot: () => {},
+    onPlayerDamaged: () => {},
+    onPlayerKilled: () => {},
+    onKillFeed: () => {},
+  };
+  for (let i = 0; i < 7; i++) {
+    sim.step(1.0, noopCallbacks);
+  }
+  assert.ok(sim.defenderScore >= 8);
 });
 
 test('getBotDifficultyProfile scales reaction, turn speed, accuracy, and damage monotonically', () => {

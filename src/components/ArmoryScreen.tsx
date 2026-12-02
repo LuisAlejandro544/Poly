@@ -100,7 +100,7 @@ export const ArmoryScreen: React.FC<ArmoryScreenProps> = ({
             <StatRow label="Daño Base" value={`${spec.damage} HP`} pct={(spec.damage / maxDamage) * 100} />
             <StatRow label="Cadencia" value={`${spec.rpm} RPM`} pct={(spec.rpm / maxRpm) * 100} />
             <StatRow label="Cargador" value={`${spec.magSize} / ${spec.reserveMax}`} pct={(spec.magSize / maxMag) * 100} />
-            <StatRow label="Recarga" value={`${spec.reloadDuration.toFixed(2)} s`} pct={100 - (spec.reloadDuration / 3.2) * 100} />
+            <StatRow label="Recarga" value={`${spec.reloadDuration.toFixed(2)} s`} pct={100 - (spec.reloadDuration / 3.6) * 100} />
             <div className="flex items-center justify-between pt-2 border-t border-white/10 text-xs">
               <span className="text-slate-400">Modo / Óptica</span>
               <span className="font-mono-tabular font-semibold text-slate-200">

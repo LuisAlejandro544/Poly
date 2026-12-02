@@ -271,6 +271,29 @@ class TacticalSoundEngine {
       return;
     }
 
+    if (profile === 'lmg_792') {
+      this.playBuffer('ak47_shot', {
+        gain: 0.94 * attenuation,
+        playbackRate: 1.12 + Math.random() * 0.07,
+        pan: stereoPan,
+      });
+      if (distance <= 1) {
+        this.playBuffer('ak47_click', {
+          gain: 0.2,
+          playbackRate: 1.65 + Math.random() * 0.15,
+          maxDurationSec: 0.08,
+        });
+        this.playBuffer('casing_clink', {
+          gain: 0.14,
+          playbackRate: 1.38 + Math.random() * 0.24,
+          delaySec: 0.2,
+          pan: 0.4,
+          maxDurationSec: 0.22,
+        });
+      }
+      return;
+    }
+
     const isRifle = profile === 'rifle_762';
     const key: SoundEffectKey = isRifle ? 'ak47_shot' : 'pistol_9mm_shot';
     const rateJitter = (isRifle ? 0.96 : 0.98) + Math.random() * 0.08;
@@ -326,6 +349,16 @@ class TacticalSoundEngine {
       });
       return;
     }
+    if (soundProfile === 'lmg_792' || weaponId === 'mg42') {
+      this.playBuffer('ak47_reload', { gain: 0.84, playbackRate: 0.86 });
+      this.playBuffer('ak47_click', {
+        gain: 0.46,
+        playbackRate: 0.95,
+        delaySec: 1.95,
+        maxDurationSec: 0.25,
+      });
+      return;
+    }
     this.playBuffer('ak47_reload', { gain: 0.72, playbackRate: 0.98 });
   }
 
@@ -338,7 +371,8 @@ class TacticalSoundEngine {
     soundProfile?: string
   ) {
     const isLight = soundProfile === 'pistol_9mm' || soundProfile === 'smg_9mm' || weaponId === 'glock18' || weaponId === 'mp40';
-    const baseRate = isLight ? 1.45 : soundProfile === 'sniper_338' || weaponId === 'awm' ? 0.84 : 1.12;
+    const isHeavy = soundProfile === 'sniper_338' || soundProfile === 'lmg_792' || weaponId === 'awm' || weaponId === 'mg42';
+    const baseRate = isLight ? 1.45 : isHeavy ? 0.84 : 1.12;
     this.playBuffer('ak47_click', {
       gain: phase === 'holster' ? 0.28 : 0.4,
       playbackRate: phase === 'holster' ? baseRate * 0.82 : baseRate,

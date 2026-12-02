@@ -12,6 +12,7 @@ import type {
   HudSnapshot,
   LoadProgressState,
   ScreenState,
+  SectorId,
   VirtualInputState,
 } from './game/types';
 import type { WeaponId } from './lua/luaRuntime';
@@ -121,11 +122,16 @@ export default function App() {
     engine.setScreenState('loading');
     if (!assetsReady && readyPromiseRef.current) {
       setLoadProgress({
-        percent: 55,
-        stageLabel: 'Preparando Despliegue en Metropolitano',
+        percent: 45,
+        stageLabel: 'Preparando Despliegue',
         detailLabel: 'Sincronizando modelos Blender, Rust WASM y Lua 5.5...',
       });
       await readyPromiseRef.current;
+    }
+
+    if (settings.gameMode === 'conquest64') {
+      await engine.ensureConquestMapLoaded();
+      await new Promise((r) => window.setTimeout(r, 150));
     } else {
       setLoadProgress({
         percent: 65,
@@ -142,7 +148,7 @@ export default function App() {
     }
 
     engine.startNewMatch();
-  }, [assetsReady]);
+  }, [assetsReady, settings.gameMode]);
 
   // Atajos de teclado en Título y Configuración previa
   useEffect(() => {
@@ -229,6 +235,7 @@ export default function App() {
       {screenState === 'match-setup' && (
         <MatchSetupScreen
           settings={settings}
+          weapons={weaponsSpec}
           onUpdateSettings={handleUpdateSettings}
           onBack={() => engineRef.current?.setScreenState('title')}
           onDeploy={() => void handlePlay()}
@@ -287,6 +294,9 @@ export default function App() {
           onToggleTouchControls={handleToggleTouchControls}
           onPause={() => engineRef.current?.setScreenState('paused')}
           onRestart={() => engineRef.current?.startNewMatch()}
+          onSelectConquestSector={(sectorId: SectorId) =>
+            engineRef.current?.selectConquestSpawnSector(sectorId)
+          }
           onVirtualInput={(patch: Partial<VirtualInputState>) =>
             engineRef.current?.setVirtualInput(patch)
           }

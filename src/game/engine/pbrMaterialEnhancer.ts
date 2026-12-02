@@ -560,6 +560,79 @@ export function enhanceMapPbrVisuals(mapRoot: THREE.Object3D, maxAnisotropy: num
 }
 
 /**
+ * Mejora PBR para el campo de batalla de Trincheras (mar, arena de desembarco, barro,
+ * hierba, pasarelas de madera, búnkeres de hormigón, lanchas Higgins y casas de piedra).
+ */
+export function enhanceTrincherasPbrVisuals(mapRoot: THREE.Object3D, maxAnisotropy: number): void {
+  const tex = getSharedTextures(maxAnisotropy);
+
+  mapRoot.traverse((obj) => {
+    if (!(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (!mat) return;
+
+    if (mesh.name === 'OceanWater') {
+      mat.color.setHex(0x164966);
+      mat.metalness = 0.24;
+      mat.roughness = 0.16;
+      mat.envMapIntensity = 1.65;
+    } else if (mesh.name === 'BeachSand') {
+      ensureBoxProjectedUvs(mesh.geometry, 0.22);
+      mat.map = tex.sandbag;
+      mat.color.setHex(0xc7ad7c);
+      mat.roughness = 0.9;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.65;
+      mat.needsUpdate = true;
+    } else if (mesh.name === 'BattlefieldMud' || mesh.name === 'BattlefieldGrass') {
+      ensureBoxProjectedUvs(mesh.geometry, 0.16);
+      mat.map = tex.concrete;
+      mat.color.setHex(mesh.name === 'BattlefieldGrass' ? 0x4b5b39 : 0x524436);
+      mat.roughness = 0.92;
+      mat.metalness = 0.0;
+      mat.envMapIntensity = 0.58;
+      mat.needsUpdate = true;
+    } else if (mesh.name === 'TrenchDuckboards' || mesh.name === 'TrenchTimberWalls') {
+      ensureBoxProjectedUvs(mesh.geometry, 0.45);
+      mat.map = tex.sandbag;
+      mat.color.setHex(mesh.name === 'TrenchDuckboards' ? 0x6b4c30 : 0x4b331f);
+      mat.roughness = 0.85;
+      mat.envMapIntensity = 0.72;
+      mat.needsUpdate = true;
+    } else if (mesh.name === 'ConcreteBunkers' || mesh.name === 'VillageHousesWalls') {
+      ensureBoxProjectedUvs(mesh.geometry, 0.26);
+      mat.map = tex.concrete;
+      mat.color.setHex(mesh.name === 'ConcreteBunkers' ? 0x807e78 : 0xb2a38d);
+      mat.roughness = 0.86;
+      mat.envMapIntensity = 0.78;
+      mat.needsUpdate = true;
+    } else if (mesh.name === 'SandbagWalls') {
+      ensureBoxProjectedUvs(mesh.geometry, 1.3);
+      mat.map = tex.sandbag;
+      mat.color.setHex(0xc4aa7a);
+      mat.roughness = 0.92;
+      mat.needsUpdate = true;
+    } else if (mesh.name.startsWith('Higgins')) {
+      ensureBoxProjectedUvs(mesh.geometry, 0.35);
+      mat.map = tex.brushedSteel;
+      mat.color.setHex(0x465159);
+      mat.metalness = 0.76;
+      mat.roughness = 0.42;
+      mat.envMapIntensity = 1.3;
+      mat.needsUpdate = true;
+    } else if (mesh.name === 'VillageHousesRoofs') {
+      ensureBoxProjectedUvs(mesh.geometry, 0.4);
+      mat.map = tex.corrugated;
+      mat.color.setHex(0x7c3b29);
+      mat.roughness = 0.72;
+      mat.envMapIntensity = 0.85;
+      mat.needsUpdate = true;
+    }
+  });
+}
+
+/**
  * Aplica pieles tácticas reales (uniforme camuflado, chaleco Cordura/MOLLE, casco,
  * rostro con pasamontañas y equipo militar) al modelo articulado del soldado.
  */
@@ -793,6 +866,23 @@ export function enhanceWeaponPbrVisuals(
         existing.needsUpdate = true;
       } else {
         existing.envMapIntensity = 0.9;
+      }
+      return;
+    }
+
+    if (weaponId === 'mg42') {
+      if (mesh.name === 'AmmoBelt') {
+        existing.color.setHex(0xd4a438);
+        existing.metalness = 0.94;
+        existing.roughness = 0.2;
+        existing.envMapIntensity = 1.65;
+      } else if (mesh.name === 'Receiver' || mesh.name === 'BarrelAssembly' || mesh.name === 'BoltCarrier' || mesh.name === 'Magazine') {
+        ensureBoxProjectedUvs(mesh.geometry, 7.5);
+        existing.map = tex.brushedSteel;
+        existing.envMapIntensity = 1.45;
+        existing.needsUpdate = true;
+      } else {
+        existing.envMapIntensity = 0.92;
       }
       return;
     }

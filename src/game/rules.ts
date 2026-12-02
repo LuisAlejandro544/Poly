@@ -7,11 +7,15 @@
 import type { WeaponSpec, WeaponId } from '../lua/luaRuntime';
 import type {
   BotDifficulty,
+  ConquestFaction,
   FpsLimit,
+  GameMode,
   GameSettings,
   GraphicsQuality,
   PlayerStance,
   ScreenState,
+  SectorId,
+  SectorState,
   WalkableSurface,
   WeaponAmmoState,
 } from './types';
@@ -362,7 +366,17 @@ export function sanitizeGameSettings(
       ? clampFpsLimit(raw.fpsLimit)
       : defaults.fpsLimit;
 
+  const gameMode: GameMode =
+    raw.gameMode === 'conquest64' ? 'conquest64' : 'skirmish';
+  const rawPrimary = typeof raw.conquestPrimaryWeapon === 'string' ? raw.conquestPrimaryWeapon.trim() : '';
+  const conquestPrimaryWeapon =
+    rawPrimary && rawPrimary !== 'glock18'
+      ? rawPrimary
+      : defaults.conquestPrimaryWeapon;
+
   return {
+    gameMode,
+    conquestPrimaryWeapon,
     sensitivity,
     fov,
     alliesCount,
@@ -374,6 +388,108 @@ export function sanitizeGameSettings(
     graphicsQuality,
     fpsLimit,
   };
+}
+
+/**
+ * Devuelve los puntos disponibles donde puede reaparecer el jugador en Modo Conquista 64vs64:
+ * - Invasor: siempre dispone de E (flota anfibia inexpugnable) + cualquier sector A1..D2 capturado.
+ * - Defensor: cualquier sector A1..D2 bajo su control; si pierde A1..C2, D1 y D2 quedan como
+ *   sus únicos puntos posibles de reaparición. Nunca puede aparecer en E.
+ */
+export function getAvailableSpawnSectors(
+  sectors: readonly SectorState[],
+  faction: ConquestFaction
+): SectorId[] {
+  const result: SectorId[] = [];
+  for (const s of sectors) {
+    if (s.lockedUncapturable) {
+      if (faction === 'invader' && s.owner === 'invader') {
+        result.push(s.id);
+      }
+      continue;
+    }
+    if (s.owner === faction) {
+      result.push(s.id);
+    }
+  }
+  return result;
+}
+
+/**
+ * Actualiza el progreso de captura de un sector según la diferencia de soldados vivos dentro del radio.
+ * El punto E (lockedUncapturable) permanece inexpugnable para los invasores.
+ */
+export function stepSectorCapture(
+  sector: SectorState,
+  defenderBodies: number,
+  invaderBodies: number,
+  dt: number
+): SectorState {
+  if (sector.lockedUncapturable) {
+    return {
+      ...sector,
+      owner: 'invader',
+      captureProgress: 1,
+    };
+  }
+
+  const diff = invaderBodies - defenderBodies;
+  let nextProgress = sector.captureProgress;
+  let nextOwner = sector.owner;
+
+  if (diff !== 0) {
+    const captureRate = 0.085 * Math.min(4, Math.abs(diff)) * Math.sign(diff);
+    nextProgress = Math.max(-1, Math.min(1, sector.captureProgress + captureRate * dt));
+    if (nextProgress >= 0.92) {
+      nextOwner = 'invader';
+      nextProgress = 1;
+    } else if (nextProgress <= -0.92) {
+      nextOwner = 'defender';
+      nextProgress = -1;
+    } else if (Math.abs(nextProgress) < 0.15) {
+      nextOwner = 'neutral';
+    }
+  }
+
+  if (nextProgress === sector.captureProgress && nextOwner === sector.owner) {
+    return sector;
+  }
+
+  return {
+    ...sector,
+    owner: nextOwner,
+    captureProgress: nextProgress,
+  };
+}
+
+/**
+ * Evalúa la condición de victoria en Guerra de Trincheras 64vs64:
+ * - Si los invasores capturan todos los sectores A1..D2 -> victoria invasora.
+ * - Si un bando alcanza la puntuación máxima (6000 puntos) -> victoria por puntos.
+ */
+export function checkConquestVictory(
+  sectors: readonly SectorState[],
+  defenderScore: number,
+  invaderScore: number,
+  maxScore = 6000
+): ConquestFaction | null {
+  const capturable = sectors.filter((s) => !s.lockedUncapturable);
+  if (capturable.length > 0 && capturable.every((s) => s.owner === 'invader')) {
+    return 'invader';
+  }
+  const defReached = defenderScore >= maxScore;
+  const invReached = invaderScore >= maxScore;
+  if (defReached && !invReached) return 'defender';
+  if (invReached && !defReached) return 'invader';
+  if (defReached && invReached) {
+    if (invaderScore !== defenderScore) {
+      return invaderScore > defenderScore ? 'invader' : 'defender';
+    }
+    const defFlags = capturable.filter((s) => s.owner === 'defender').length;
+    const invFlags = capturable.filter((s) => s.owner === 'invader').length;
+    return invFlags > defFlags ? 'invader' : 'defender';
+  }
+  return null;
 }
 
 export type AlphaReleaseCategory = 'wasm' | 'web' | 'models' | 'audio' | 'scripts';

@@ -12,6 +12,7 @@ import type { WeaponId, WeaponSpec } from '../lua/luaRuntime';
 
 export interface BlenderAssetBundle {
   metropolitano: GLTF;
+  trincheras?: GLTF | null;
   weaponsByUrl: Record<string, GLTF>;
   shellCasing: GLTF;
   soldierBot: GLTF;
@@ -162,6 +163,20 @@ export async function loadAllBlenderAssets(
     shellCasing,
     soldierBot,
   };
+}
+
+export async function loadTrincherasMapAsset(
+  mapUrl: string,
+  onProgress: (ratio: number, label: string) => void
+): Promise<GLTF> {
+  const loader = new GLTFLoader();
+  const logicalPath = toAlphaModelLogicalPath(mapUrl);
+  onProgress(0.05, 'Descargando mapa de Trincheras (.glb) y lanchas Higgins...');
+  const gltf = await loadGltfWithProgress(loader, mapUrl, logicalPath, (ratio) => {
+    onProgress(0.05 + ratio * 0.9, 'Cargando terreno de trincheras, casas y lanchas...');
+  });
+  onProgress(1, 'Campo de batalla de Trincheras listo');
+  return gltf;
 }
 
 export function cloneBlenderObject(root: THREE.Object3D): THREE.Object3D {

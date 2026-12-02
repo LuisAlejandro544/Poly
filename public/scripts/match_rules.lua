@@ -14,7 +14,13 @@ global MATCH_RULES = {
   hostilesCount = 5,
   targetScore = 20,
   respawnDelay = 3.2,
-  botAccuracy = 0.46
+  botAccuracy = 0.46,
+  conquestMapModelUrl = "/models/trincheras.glb",
+  conquestTeamSize = 64,
+  conquestPrepSeconds = 10,
+  conquestMaxScore = 6000,
+  conquestPointsPerKill = 5,
+  conquestFlagPointIntervalSec = 7
 }
 
 global function compute_match_rating(kills, deaths, headshots)

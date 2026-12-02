@@ -12,7 +12,7 @@ import sys
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from weapons import build_ak47, build_awm, build_glock18, build_mp40, build_shell_casing  # noqa: E402
+from weapons import build_ak47, build_awm, build_glock18, build_mg42, build_mp40, build_shell_casing  # noqa: E402
 
 OUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "public", "models"))
 
@@ -21,4 +21,5 @@ if __name__ == "__main__":
     build_glock18(OUT_DIR)
     build_awm(OUT_DIR)
     build_mp40(OUT_DIR)
+    build_mg42(OUT_DIR)
     build_shell_casing(OUT_DIR)

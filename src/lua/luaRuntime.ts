@@ -58,6 +58,12 @@ export interface MatchRulesSpec {
   targetScore: number;
   respawnDelay: number;
   botAccuracy: number;
+  conquestMapModelUrl?: string;
+  conquestTeamSize?: number;
+  conquestPrepSeconds?: number;
+  conquestMaxScore?: number;
+  conquestPointsPerKill?: number;
+  conquestFlagPointIntervalSec?: number;
 }
 
 export type LuaSourceMode = 'bundled' | 'alpha-raw' | 'alpha-release' | 'alpha-fallback';
@@ -189,6 +195,34 @@ const DEFAULT_WEAPONS_FALLBACK: Record<WeaponId, WeaponSpec> = {
     shellVelocity: { x: 2.1, y: 1.9, z: 0.2 },
     soundProfile: 'pistol_9mm',
     dps: 332,
+  },
+  mg42: {
+    id: 'mg42',
+    slot: 5,
+    name: 'MG42',
+    category: 'Ametralladora Ligera · 7.92x57mm',
+    modelUrl: '/models/lmg_mg42.glb',
+    damage: 28,
+    headshotMultiplier: 2.1,
+    rpm: 950,
+    magSize: 100,
+    reserveMax: 300,
+    reloadDuration: 3.2,
+    automatic: true,
+    baseSpread: 0.017,
+    adsSpread: 0.0045,
+    moveSpread: 0.036,
+    recoilPitch: 0.025,
+    recoilYaw: 0.018,
+    adsFov: 52,
+    drawTime: 0.52,
+    holsterTime: 0.28,
+    armoryScale: 1.32,
+    hipPos: { x: 0.24, y: -0.23, z: -0.46 },
+    adsPos: { x: 0.0, y: -0.162, z: -0.36 },
+    shellVelocity: { x: 2.8, y: 2.4, z: 0.35 },
+    soundProfile: 'lmg_792',
+    dps: 443,
   },
 };
 

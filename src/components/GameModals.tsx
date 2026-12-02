@@ -96,7 +96,9 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
           )}
           <div>
             <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400">
-              Metropolitano · Resultado Final
+              {hud.gameMode === 'conquest64'
+                ? `Guerra de Trincheras 64 vs 64 · ${hud.playerFaction === 'invader' ? 'Invasores' : 'Defensores'}`
+                : 'Metropolitano · Resultado Final'}
             </div>
             <h2
               id="match-end-title"
@@ -104,20 +106,28 @@ export const MatchEndModal: React.FC<MatchEndModalProps> = ({ hud, onPlayAgain, 
                 victory ? 'text-amber-400' : 'text-red-400'
               }`}
             >
-              {victory ? 'VICTORIA DE ESCUADRÓN' : 'DERROTA TÁCTICA'}
+              {victory
+                ? hud.gameMode === 'conquest64'
+                  ? 'VICTORIA DE CONQUISTA'
+                  : 'VICTORIA DE ESCUADRÓN'
+                : 'DERROTA TÁCTICA'}
             </h2>
           </div>
         </div>
 
         <div className="flex items-center justify-between my-2.5 bg-slate-900/80 px-4 py-1.5 border border-white/10">
           <span className="font-mono-tabular text-sky-400 font-bold text-sm">
-            ALIADOS {hud.alliedScore}
+            {hud.gameMode === 'conquest64'
+              ? `PUNTOS ALIADOS ${hud.alliedScore} / ${hud.targetScore}`
+              : `ALIADOS ${hud.alliedScore}`}
           </span>
           <span className="font-mono-tabular text-xs text-slate-400">
             {formatMatchClock(hud.matchTime)}
           </span>
           <span className="font-mono-tabular text-red-400 font-bold text-sm">
-            HOSTILES {hud.hostileScore}
+            {hud.gameMode === 'conquest64'
+              ? `PUNTOS HOSTILES ${hud.hostileScore} / ${hud.targetScore}`
+              : `HOSTILES ${hud.hostileScore}`}
           </span>
         </div>
 

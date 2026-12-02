@@ -19,6 +19,28 @@ export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type FpsLimit = 30 | 60;
 export type BotDifficulty = 'recruit' | 'tactical' | 'veteran' | 'elite';
 export type PlayerStance = 'stand' | 'crouch' | 'prone';
+export type GameMode = 'skirmish' | 'conquest64';
+export type ConquestFaction = 'defender' | 'invader';
+export type SectorId = 'E' | 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2' | 'D1' | 'D2';
+export type SectorOwner = 'defender' | 'invader' | 'neutral';
+
+export interface SectorState {
+  id: SectorId;
+  label: string;
+  subtitle: string;
+  x: number;
+  z: number;
+  radius: number;
+  owner: SectorOwner;
+  /** -1 = dominio total defensor, +1 = dominio total invasor. */
+  captureProgress: number;
+  lockedUncapturable: boolean;
+  isFinalStronghold: boolean;
+  canPlayerSpawn: boolean;
+  /** Coordenadas proyectadas en pantalla (0..1) durante el mapa táctico superior. */
+  screenX?: number;
+  screenY?: number;
+}
 
 export interface ColliderBox {
   minX: number;
@@ -47,6 +69,8 @@ export interface WalkableSurface {
 }
 
 export interface GameSettings {
+  gameMode: GameMode;
+  conquestPrimaryWeapon: WeaponId;
   sensitivity: number;
   fov: number;
   alliesCount: number;
@@ -124,6 +148,20 @@ export interface HudSnapshot {
   pointerLocked: boolean;
   winnerTeam: 'ally' | 'hostile' | null;
   matchRating: number;
+  gameMode: GameMode;
+  playerFaction: ConquestFaction | null;
+  prepRemaining: number;
+  awaitingSpawnSelect: boolean;
+  selectedSpawnSector: SectorId | null;
+  sectors: SectorState[];
+  alliedTickets: number;
+  hostileTickets: number;
+  allyAliveCount: number;
+  hostileAliveCount: number;
+  allyTeamSize: number;
+  hostileTeamSize: number;
+  minimapHalfExtentX: number;
+  minimapHalfExtentZ: number;
 }
 
 export interface LoadProgressState {

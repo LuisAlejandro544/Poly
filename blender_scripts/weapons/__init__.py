@@ -8,6 +8,7 @@ from .ak47 import build_ak47
 from .glock18 import build_glock18
 from .awm import build_awm
 from .mp40 import build_mp40
+from .mg42 import build_mg42
 from .shell_casing import build_shell_casing
 
 __all__ = [
@@ -16,5 +17,6 @@ __all__ = [
     "build_glock18",
     "build_awm",
     "build_mp40",
+    "build_mg42",
     "build_shell_casing",
 ]
