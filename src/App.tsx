@@ -1,12 +1,12 @@
 /**
  * Componente raíz del juego "Metropolitano: Operación Táctica 3D".
- * Orquesta el ciclo de vida estable del motor Three.js/WebGL en un contenedor aislado,
- * la inicialización de Rust WebAssembly, Lua 5.5 y modelos Blender .glb,
- * y las distintas pantallas del motor (Título, Carga, Armería, Ajustes, Combate, Pausa y Resultado).
+ * Orquesta el contenedor WebGL aislado de `FpsEngine`, los hooks de entorno/Android
+ * (`useAndroidBridge`, `useViewportEnv`) y la navegación entre pantallas.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FpsEngine } from './game/fpsEngine';
+import { FALLBACK_WEAPONS, INITIAL_HUD, INITIAL_SETTINGS } from './game/defaults';
 import type {
   GameSettings,
   HudSnapshot,
@@ -14,7 +14,7 @@ import type {
   ScreenState,
   VirtualInputState,
 } from './game/types';
-import type { WeaponId, WeaponSpec } from './lua/luaRuntime';
+import type { WeaponId } from './lua/luaRuntime';
 import { TitleScreen } from './components/TitleScreen';
 import { LoadingScreen } from './components/LoadingScreen';
 import { ArmoryScreen } from './components/ArmoryScreen';
@@ -27,102 +27,7 @@ import {
   loadSettingsSync,
   savePersistedSettings,
 } from './game/settingsStorage';
-import { soundEngine } from './audio/soundEngine';
-
-const INITIAL_SETTINGS: GameSettings = {
-  sensitivity: 1.0,
-  fov: 74,
-  botsPerTeam: 4,
-  targetScore: 20,
-  volume: 0.75,
-  touchMode: 'auto',
-  graphicsQuality: 'medium',
-  fpsLimit: 60,
-};
-
-const INITIAL_HUD: HudSnapshot = {
-  hp: 100,
-  maxHp: 100,
-  alive: true,
-  respawnRemaining: 0,
-  activeWeapon: 'ak47',
-  weapons: {
-    ak47: { mag: 30, reserve: 150 },
-    glock18: { mag: 20, reserve: 120 },
-  },
-  reloading: false,
-  reloadProgress: 0,
-  ads: false,
-  crosshairSpread: 0.012,
-  hitmarkerKind: 'none',
-  damageFlash: 0,
-  alliedScore: 0,
-  hostileScore: 0,
-  targetScore: 20,
-  matchTime: 0,
-  kills: 0,
-  deaths: 0,
-  headshots: 0,
-  shotsFired: 0,
-  shotsHit: 0,
-  playerX: 0,
-  playerZ: 27.5,
-  playerYaw: 0,
-  blips: [],
-  killFeed: [],
-  pointerLocked: false,
-  winnerTeam: null,
-  matchRating: 0,
-};
-
-const FALLBACK_WEAPONS: Record<WeaponId, WeaponSpec> = {
-  ak47: {
-    id: 'ak47',
-    name: 'AK-47',
-    category: 'Fusil de Asalto · 7.62x39mm',
-    modelUrl: '/models/rifle_762.glb',
-    damage: 34,
-    headshotMultiplier: 2.4,
-    rpm: 600,
-    magSize: 30,
-    reserveMax: 150,
-    reloadDuration: 2.13,
-    automatic: true,
-    baseSpread: 0.012,
-    adsSpread: 0.003,
-    moveSpread: 0.028,
-    recoilPitch: 0.032,
-    recoilYaw: 0.014,
-    adsFov: 54,
-    drawTime: 0.45,
-    shellVelocity: { x: 2.6, y: 2.2, z: 0.35 },
-    soundProfile: 'rifle_762',
-    dps: 340,
-  },
-  glock18: {
-    id: 'glock18',
-    name: 'Glock 18',
-    category: 'Pistola Automática · 9x19mm',
-    modelUrl: '/models/pistol_9mm.glb',
-    damage: 21,
-    headshotMultiplier: 2.1,
-    rpm: 950,
-    magSize: 20,
-    reserveMax: 120,
-    reloadDuration: 1.6,
-    automatic: true,
-    baseSpread: 0.016,
-    adsSpread: 0.005,
-    moveSpread: 0.024,
-    recoilPitch: 0.022,
-    recoilYaw: 0.011,
-    adsFov: 62,
-    drawTime: 0.32,
-    shellVelocity: { x: 2.1, y: 1.9, z: 0.2 },
-    soundProfile: 'pistol_9mm',
-    dps: 332,
-  },
-};
+import { useAndroidBridge, useViewportEnv } from './hooks/useAndroidBridge';
 
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
@@ -140,22 +45,16 @@ export default function App() {
   const [showControlsModal, setShowControlsModal] = useState(false);
   const [armoryWeapon, setArmoryWeapon] = useState<WeaponId>('ak47');
   const [assetsReady, setAssetsReady] = useState(false);
-  const [isTouchDevice, setIsTouchDevice] = useState(false);
-  const [isPortrait, setIsPortrait] = useState(false);
   const [portraitDismissed, setPortraitDismissed] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Detectar dispositivo táctil y orientación horizontal
-  useEffect(() => {
-    const checkEnv = () => {
-      const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-      setIsTouchDevice(hasTouch);
-      setIsPortrait(window.innerHeight > window.innerWidth * 1.1 && window.innerWidth < 768);
-    };
-    checkEnv();
-    window.addEventListener('resize', checkEnv);
-    return () => window.removeEventListener('resize', checkEnv);
+  const { isTouchDevice, isPortrait } = useViewportEnv();
+
+  const closeControlsModal = useCallback(() => {
+    setShowControlsModal(false);
   }, []);
+
+  useAndroidBridge(engineRef, screenState, showControlsModal, closeControlsModal);
 
   // Montar motor WebGL una sola vez
   useEffect(() => {
@@ -180,7 +79,9 @@ export default function App() {
     engineRef.current = engine;
 
     void hydrateSettingsFromNativeDisk(INITIAL_SETTINGS).then((diskSettings) => {
-      const resolved = forceTouch ? { ...diskSettings, touchMode: 'always' as const } : diskSettings;
+      const resolved = forceTouch
+        ? { ...diskSettings, touchMode: 'always' as const }
+        : diskSettings;
       setSettings(resolved);
       engine.updateSettings(resolved);
     });
@@ -253,51 +154,6 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [screenState, showControlsModal, handlePlay]);
-
-  // Puente nativo Android APK: botón Atrás y ciclo de vida (onPause / onResume)
-  useEffect(() => {
-    const win = window as Window & {
-      __METROPOLITANO_HANDLE_BACK__?: () => 'handled' | 'exit';
-    };
-
-    win.__METROPOLITANO_HANDLE_BACK__ = () => {
-      if (showControlsModal) {
-        setShowControlsModal(false);
-        return 'handled';
-      }
-      if (screenState === 'playing') {
-        engineRef.current?.setScreenState('paused');
-        return 'handled';
-      }
-      if (screenState === 'paused') {
-        engineRef.current?.setScreenState('playing');
-        return 'handled';
-      }
-      if (screenState === 'armory' || screenState === 'settings' || screenState === 'gameover') {
-        engineRef.current?.setScreenState('title');
-        return 'handled';
-      }
-      return 'exit';
-    };
-
-    const onLifecycle = (event: Event) => {
-      const detail = (event as CustomEvent<{ state?: 'pause' | 'resume' }>).detail;
-      if (detail?.state === 'pause') {
-        soundEngine.suspendForBackground();
-        if (screenState === 'playing') {
-          engineRef.current?.setScreenState('paused');
-        }
-      } else if (detail?.state === 'resume') {
-        soundEngine.resumeFromBackground();
-      }
-    };
-
-    window.addEventListener('metropolitano-lifecycle', onLifecycle);
-    return () => {
-      window.removeEventListener('metropolitano-lifecycle', onLifecycle);
-      delete win.__METROPOLITANO_HANDLE_BACK__;
-    };
-  }, [screenState, showControlsModal]);
 
   const handleOpenArmory = async () => {
     const engine = engineRef.current;
@@ -429,9 +285,8 @@ export default function App() {
         />
       )}
 
-      {showControlsModal && <ControlsModal onClose={() => setShowControlsModal(false)} />}
+      {showControlsModal && <ControlsModal onClose={closeControlsModal} />}
 
-      {/* Sugerencia discreta de rotación a horizontal en móviles verticales */}
       {isPortrait && !portraitDismissed && (
         <div className="fixed bottom-3 inset-x-3 z-50 engine-panel-tight px-4 py-2.5 flex items-center justify-between gap-3">
           <span className="text-xs text-slate-200">

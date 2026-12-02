@@ -6,7 +6,7 @@ Aplicación móvil horizontal Android APK (Tauri v2) y web (Vite + React 19 + Ty
 ## Puntos de Entrada Clave
 - **Inicio Web**: `index.html` → `src/main.tsx` (fuentes offline `@fontsource/*`, hidrata `alphaReleaseUpdater` y arranca `alpha-release/web/alpha-app.js` + `alpha-app.css` desde `Blob` URL si está activo, con respaldo automático a `src/App.tsx`)
 - **Shell Nativo Tauri v2**: `src-tauri/src/lib.rs` (comandos de disco DLC/caché) + `src-tauri/tauri.conf.json` (`frontendDist: ../dist`)
-- **Motor 3D**: `src/game/fpsEngine.ts` (`FpsEngine`, calidad gráfica `low`/`medium`/`high` y límite `30`/`60` FPS)
+- **Motor 3D**: `src/game/fpsEngine.ts` (`FpsEngine`, calidad gráfica `low`/`medium`/`high` con sombras `1024px`, suspensión automática en pausa/menús, domo celeste e IBL en `src/game/engine/skyAtmosphere.ts` y mejora PBR/UV/cromática en `src/game/engine/pbrMaterialEnhancer.ts`)
 - **Núcleo Físico e IA Táctica A\***: `rust-engine/src/lib.rs` → `src/wasm/pkg/tactical_core.js` (`TacticalWorld`)
 - **Motor de Audio**: `src/audio/soundEngine.ts` (`TacticalSoundEngine`, `.ogg` CC0 en `public/audio/`, pausa en segundo plano)
 - **VM Lua 5.5**: `src/lua/luaRuntime.ts` (`initLuaRuntime`, crea estado limpio en cada recarga + respaldo automático Alpha)

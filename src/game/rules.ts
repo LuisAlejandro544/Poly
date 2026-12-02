@@ -9,6 +9,7 @@ import type {
   FpsLimit,
   GameSettings,
   GraphicsQuality,
+  ScreenState,
   WeaponAmmoState,
 } from './types';
 
@@ -17,10 +18,38 @@ export interface GraphicsQualityProfile {
   pixelRatio: number;
   shadowsEnabled: boolean;
   shadowMapSize: 512 | 1024;
+  shadowUpdateInterval: 1 | 2 | 3;
   dustVisible: boolean;
   maxCasings: number;
   maxTracers: number;
   fogDensity: number;
+}
+
+/**
+ * Determina si el bucle continuo de renderizado 3D debe permanecer activo.
+ * Detiene por completo GPU/CPU cuando la app está pausada, en segundo plano o cubierta por menús opacos.
+ */
+export function shouldRunRenderLoop(
+  screenState: ScreenState,
+  pageHidden: boolean,
+  appSuspended: boolean
+): boolean {
+  if (pageHidden || appSuspended) return false;
+  return screenState === 'title' || screenState === 'armory' || screenState === 'playing';
+}
+
+/**
+ * Calcula el intervalo mínimo entre frames (en ms) según pantalla, límite de FPS y rasterizador.
+ * En la pantalla de título limita el sobrevuelo a ~25 FPS para evitar calentar el dispositivo en reposo.
+ */
+export function getEffectiveFrameIntervalMs(
+  screenState: ScreenState,
+  fpsLimit: FpsLimit,
+  isSoftwareGl: boolean
+): number {
+  if (isSoftwareGl) return 80;
+  if (screenState === 'title') return 40;
+  return fpsLimit === 30 ? 31.5 : 15.0;
 }
 
 export function computeWeaponSpread(
@@ -83,7 +112,8 @@ export function clampFpsLimit(value: number): FpsLimit {
 export function getGraphicsQualityProfile(
   quality: GraphicsQuality,
   isSoftwareGl: boolean,
-  devicePixelRatio = 1
+  devicePixelRatio = 1,
+  isMobile = false
 ): GraphicsQualityProfile {
   const safeDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
 
@@ -93,10 +123,11 @@ export function getGraphicsQualityProfile(
       pixelRatio: 1,
       shadowsEnabled: false,
       shadowMapSize: 512,
+      shadowUpdateInterval: 1,
       dustVisible: quality !== 'low',
       maxCasings: quality === 'low' ? 12 : quality === 'medium' ? 24 : 48,
       maxTracers: quality === 'low' ? 8 : quality === 'medium' ? 14 : 20,
-      fogDensity: quality === 'low' ? 0.016 : 0.0135,
+      fogDensity: quality === 'low' ? 0.011 : 0.0085,
     };
   }
 
@@ -106,35 +137,38 @@ export function getGraphicsQualityProfile(
       pixelRatio: Math.min(safeDpr, 0.85),
       shadowsEnabled: false,
       shadowMapSize: 512,
+      shadowUpdateInterval: 1,
       dustVisible: false,
       maxCasings: 12,
       maxTracers: 8,
-      fogDensity: 0.016,
+      fogDensity: 0.011,
     };
   }
 
   if (quality === 'medium') {
     return {
       quality: 'medium',
-      pixelRatio: Math.min(safeDpr, 1.25),
+      pixelRatio: Math.min(safeDpr, isMobile ? 1.0 : 1.25),
       shadowsEnabled: true,
-      shadowMapSize: 512,
+      shadowMapSize: 1024,
+      shadowUpdateInterval: 3,
       dustVisible: true,
       maxCasings: 24,
       maxTracers: 14,
-      fogDensity: 0.0135,
+      fogDensity: 0.0085,
     };
   }
 
   return {
     quality: 'high',
-    pixelRatio: Math.min(safeDpr, 2),
+    pixelRatio: Math.min(safeDpr, isMobile ? 1.5 : 2),
     shadowsEnabled: true,
     shadowMapSize: 1024,
+    shadowUpdateInterval: isMobile ? 2 : 1,
     dustVisible: true,
     maxCasings: 48,
     maxTracers: 20,
-    fogDensity: 0.0135,
+    fogDensity: 0.008,
   };
 }
 

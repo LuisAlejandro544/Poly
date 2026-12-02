@@ -17,6 +17,21 @@ import collidersData from '../game/metropolitanoColliders.json';
 import { TouchControls } from './TouchControls';
 import { soundEngine } from '../audio/soundEngine';
 
+const StaticMinimapGeometry = React.memo(() => (
+  <>
+    {collidersData.map((c, idx) => (
+      <rect
+        key={idx}
+        x={c.minX}
+        y={c.minZ}
+        width={Math.max(0.6, c.maxX - c.minX)}
+        height={Math.max(0.6, c.maxZ - c.minZ)}
+        fill={c.tag === 'building' ? '#475569' : '#334155'}
+      />
+    ))}
+  </>
+));
+
 interface PlayingHUDProps {
   hud: HudSnapshot;
   showTouchControls: boolean;
@@ -68,16 +83,7 @@ export const PlayingHUD: React.FC<PlayingHUDProps> = ({
       {/* Esquina Superior Izquierda: Radar Minimapa real de Metropolitano */}
       <div className="absolute top-3 left-3 sm:top-4 sm:left-4 engine-panel-tight p-1.5 hidden sm:block">
         <svg viewBox="-38 -38 76 76" className="w-22 h-22 sm:w-26 sm:h-26 bg-slate-950/90">
-          {collidersData.map((c, idx) => (
-            <rect
-              key={idx}
-              x={c.minX}
-              y={c.minZ}
-              width={Math.max(0.6, c.maxX - c.minX)}
-              height={Math.max(0.6, c.maxZ - c.minZ)}
-              fill={c.tag === 'building' ? '#475569' : '#334155'}
-            />
-          ))}
+          <StaticMinimapGeometry />
           {hud.blips.map(
             (b, i) =>
               b.alive && (

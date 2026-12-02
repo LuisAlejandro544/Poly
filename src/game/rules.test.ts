@@ -10,12 +10,14 @@ import {
   formatBytesLabel,
   formatMatchClock,
   getAlphaCategoryFromPath,
+  getEffectiveFrameIntervalMs,
   getGraphicsQualityProfile,
   getNextWeaponId,
   isAllowedGithubReleaseUrl,
   isSafeAlphaLogicalPath,
   parseAlphaReleaseManifest,
   sanitizeGameSettings,
+  shouldRunRenderLoop,
 } from './rules';
 import type { GameSettings } from './types';
 import type { WeaponSpec } from '../lua/luaRuntime';
@@ -92,17 +94,43 @@ test('graphics quality profiles scale shadows, pixel ratio, and pools safely', (
 
   const medium = getGraphicsQualityProfile('medium', false, 3);
   assert.equal(medium.shadowsEnabled, true);
-  assert.equal(medium.shadowMapSize, 512);
+  assert.equal(medium.shadowMapSize, 1024);
   assert.equal(medium.pixelRatio, 1.25);
+  assert.equal(medium.shadowUpdateInterval, 3);
+
+  const mobileMedium = getGraphicsQualityProfile('medium', false, 3, true);
+  assert.equal(mobileMedium.pixelRatio, 1);
+  assert.equal(mobileMedium.shadowUpdateInterval, 3);
 
   const high = getGraphicsQualityProfile('high', false, 3);
   assert.equal(high.shadowsEnabled, true);
   assert.equal(high.shadowMapSize, 1024);
   assert.equal(high.pixelRatio, 2);
 
+  const mobileHigh = getGraphicsQualityProfile('high', false, 3, true);
+  assert.equal(mobileHigh.pixelRatio, 1.5);
+  assert.equal(mobileHigh.shadowUpdateInterval, 2);
+
   const sw = getGraphicsQualityProfile('high', true, 2);
   assert.equal(sw.shadowsEnabled, false);
   assert.equal(sw.pixelRatio, 1);
+});
+
+test('render loop pauses when hidden, suspended, paused, or covered by opaque screens', () => {
+  assert.equal(shouldRunRenderLoop('playing', false, false), true);
+  assert.equal(shouldRunRenderLoop('title', false, false), true);
+  assert.equal(shouldRunRenderLoop('armory', false, false), true);
+  assert.equal(shouldRunRenderLoop('paused', false, false), false);
+  assert.equal(shouldRunRenderLoop('gameover', false, false), false);
+  assert.equal(shouldRunRenderLoop('settings', false, false), false);
+  assert.equal(shouldRunRenderLoop('loading', false, false), false);
+  assert.equal(shouldRunRenderLoop('playing', true, false), false);
+  assert.equal(shouldRunRenderLoop('playing', false, true), false);
+
+  assert.equal(getEffectiveFrameIntervalMs('title', 60, false), 40);
+  assert.equal(getEffectiveFrameIntervalMs('playing', 60, false), 15);
+  assert.equal(getEffectiveFrameIntervalMs('playing', 30, false), 31.5);
+  assert.equal(getEffectiveFrameIntervalMs('playing', 60, true), 80);
 });
 
 test('clampFpsLimit and sanitizeGameSettings enforce valid bounds', () => {

@@ -13,6 +13,8 @@
 - [x] Workflows GitHub Actions manuales (`workflow_dispatch` obligatorio): `android-debug-apk.yml` (APKs 32/64 bits) y `alpha-latest-release.yml` (detección de cambios contra `alpha-latest` previo: compila solo `.wasm`, `alpha-app.js`/`alpha-app.css` vía `VITE_ALPHA_BUNDLE=true` y activos `.glb`/`.ogg`/Lua modificados).
 - [x] Canal **Alpha Tester (GitHub Raw)** en Ajustes para descargar y probar `weapons.lua`, `match_rules.lua` y colisiones desde `main` sin recompilar el APK, con restauración estable en un clic.
 - [x] Canal **Alpha Release (`alpha-latest`)** en Ajustes (`AlphaReleasePanel.tsx` + `alphaReleaseUpdater.ts` + `src/main.tsx` + `MetropolitanoNativeHttp`) para descargar incrementalmente por `sha256` hacia disco nativo la UI React compilada (`.js`/`.css`), `.wasm`, modelos `.glb` y audios `.ogg` con validación de cabeceras y respaldo automático al bundle local.
+- [x] Optimización térmica y de CPU/GPU móvil: detención total de `requestAnimationFrame` en menús/pausa/suspensión, MSAA desactivado en pantallas táctiles, caché de materiales de bots, luz compartida de fogonazo, caché de línea de visión en Rust IA y perfil `opt-level` optimizado en `src-tauri`.
+- [x] Cielo procedural con nubes e iluminación PBR IBL reactiva (`skyAtmosphere.ts`), sombras direccionales `1024px` con recepción en armas/entorno y acabado PBR multicolor (`pbrMaterialEnhancer.ts`) para Glock 18 bitono (Coyote Tan / Nitride / Bronce), vehículos abandonados, edificios y barreras New Jersey.
 
 ## Corto Plazo (Siguiente Iteración)
 - [ ] Compilar y validar en dispositivo físico Android el nuevo Debug APK generado manualmente por GitHub Actions y la descarga desde `alpha-latest`.

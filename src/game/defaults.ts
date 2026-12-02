@@ -1,0 +1,102 @@
+/**
+ * Valores iniciales y catálogo de respaldo del cliente.
+ * Centraliza los valores por defecto para evitar duplicación entre `App.tsx` y `luaRuntime.ts`.
+ */
+
+import type { WeaponId, WeaponSpec } from '../lua/luaRuntime';
+import type { GameSettings, HudSnapshot } from './types';
+
+export const INITIAL_SETTINGS: GameSettings = {
+  sensitivity: 1.0,
+  fov: 74,
+  botsPerTeam: 4,
+  targetScore: 20,
+  volume: 0.75,
+  touchMode: 'auto',
+  graphicsQuality: 'medium',
+  fpsLimit: 60,
+};
+
+export const INITIAL_HUD: HudSnapshot = {
+  hp: 100,
+  maxHp: 100,
+  alive: true,
+  respawnRemaining: 0,
+  activeWeapon: 'ak47',
+  weapons: {
+    ak47: { mag: 30, reserve: 150 },
+    glock18: { mag: 20, reserve: 120 },
+  },
+  reloading: false,
+  reloadProgress: 0,
+  ads: false,
+  crosshairSpread: 0.012,
+  hitmarkerKind: 'none',
+  damageFlash: 0,
+  alliedScore: 0,
+  hostileScore: 0,
+  targetScore: 20,
+  matchTime: 0,
+  kills: 0,
+  deaths: 0,
+  headshots: 0,
+  shotsFired: 0,
+  shotsHit: 0,
+  playerX: 0,
+  playerZ: 27.5,
+  playerYaw: 0,
+  blips: [],
+  killFeed: [],
+  pointerLocked: false,
+  winnerTeam: null,
+  matchRating: 0,
+};
+
+export const FALLBACK_WEAPONS: Record<WeaponId, WeaponSpec> = {
+  ak47: {
+    id: 'ak47',
+    name: 'AK-47',
+    category: 'Fusil de Asalto · 7.62x39mm',
+    modelUrl: '/models/rifle_762.glb',
+    damage: 34,
+    headshotMultiplier: 2.4,
+    rpm: 600,
+    magSize: 30,
+    reserveMax: 150,
+    reloadDuration: 2.13,
+    automatic: true,
+    baseSpread: 0.012,
+    adsSpread: 0.003,
+    moveSpread: 0.028,
+    recoilPitch: 0.032,
+    recoilYaw: 0.014,
+    adsFov: 54,
+    drawTime: 0.45,
+    shellVelocity: { x: 2.6, y: 2.2, z: 0.35 },
+    soundProfile: 'rifle_762',
+    dps: 340,
+  },
+  glock18: {
+    id: 'glock18',
+    name: 'Glock 18',
+    category: 'Pistola Automática · 9x19mm',
+    modelUrl: '/models/pistol_9mm.glb',
+    damage: 21,
+    headshotMultiplier: 2.1,
+    rpm: 950,
+    magSize: 20,
+    reserveMax: 120,
+    reloadDuration: 1.6,
+    automatic: true,
+    baseSpread: 0.016,
+    adsSpread: 0.005,
+    moveSpread: 0.024,
+    recoilPitch: 0.022,
+    recoilYaw: 0.011,
+    adsFov: 62,
+    drawTime: 0.32,
+    shellVelocity: { x: 2.1, y: 1.9, z: 0.2 },
+    soundProfile: 'pistol_9mm',
+    dps: 332,
+  },
+};

@@ -11,7 +11,7 @@ Documento de referencia rápida para asistentes de IA y desarrolladores que trab
    - Inicializa Lua 5.5 (`wasmoon@2.0.0-next.0`) cargando `/scripts/weapons.lua` y `/scripts/match_rules.lua` (o las copias en caché de Alpha Tester Raw con respaldo automático a la versión empaquetada si el script experimental falla).
    - Cada evaluación de scripts (`evaluateScripts` en `src/lua/luaRuntime.ts`) instancia un `LuaEngine` limpio y cierra el anterior tras validar, evitando errores de Lua 5.5 como `global 'WEAPONS' already defined` al recargar parches en vivo.
    - Precarga y decodifica las muestras `.ogg` reales en `src/audio/soundEngine.ts` (priorizando overrides descargados de `alpha-latest` cuando existen).
-   - Carga los `.glb` de `public/models/` vía `GLTFLoader` (o `loader.parse()` sobre binarios `.glb` de `alpha-latest`), prepara `RoomEnvironment` PBR y aplica el perfil de calidad gráfica (`low`/`medium`/`high`) y límite de FPS (`30`/`60`).
+    - Carga los `.glb` de `public/models/` vía `GLTFLoader` (o `loader.parse()` sobre binarios `.glb` de `alpha-latest`), construye el domo de cielo procedural + cubemap IBL del cielo (`src/game/engine/skyAtmosphere.ts`), aplica UVs proyectadas, texturas procedurales y colores por vértice en mapa y armas (`src/game/engine/pbrMaterialEnhancer.ts`) y aplica el perfil de calidad gráfica (`low`/`medium`/`high`) y límite de FPS (`30`/`60`).
 
 2. **Sistema de Coordenadas y Colisiones**:
    - Three.js usa `Y` arriba y `-Z` como frente (`yaw = 0` mira hacia `-Z`).
@@ -19,9 +19,9 @@ Documento de referencia rápida para asistentes de IA y desarrolladores que trab
    - Las 4 casas/edificios están centrados en `(±22, ±14)` con puertas de `2.6m` de ancho en `X = ±16.5, Z = ±14.0`.
 
 3. **Simulación en Rust WASM (`FpsEngine.updateFrame` → `TacticalWorld`)**:
-   - **Rust WASM (`rust-engine/src/lib.rs`)**: única fuente de verdad para física del jugador (`step_player`), raycasting contra escenario y hitboxes de bots (`fire_player_shot` con percepción acústica interna), física de hasta 48 casquillos (`spawn_casing` / `get_casing_data`), marcador/reapariciones e **IA Táctica A\*** completa (grilla 72×72 reconstruida automáticamente cuando cambian los colisionadores, *string-pulling*, entrada por puertas a edificios, cobertura que rompe línea de visión, flanqueo, ráfagas y recarga).
-   - **Render Three.js (`src/game/fpsEngine.ts`)**: consume `get_bot_data()` (8 floats por bot), `get_events()` (8 floats por evento) y `get_casing_data()` sin asignaciones por frame, respetando `graphicsQuality` (escala de pixelRatio, sombras 512/1024/off, polvo y pools) y `fpsLimit` (`30` o `60`).
-   - **HUD React**: orientado a móvil horizontal (`PlayingHUD.tsx` + `TouchControls.tsx`), recibe snapshots a ~15 Hz (`emitHudSnapshot`).
+   - **Rust WASM (`rust-engine/src/lib.rs`)**: única fuente de verdad para física del jugador (`step_player`), raycasting contra escenario y hitboxes de bots (`fire_player_shot` con percepción acústica interna), física de hasta 48 casquillos con reposo automático (`spawn_casing` / `get_casing_data`), marcador/reapariciones e **IA Táctica A\*** completa (grilla 72×72 reconstruida automáticamente cuando cambian los colisionadores, *string-pulling*, caché escalonada de línea de visión, entrada por puertas a edificios, cobertura que rompe línea de visión, flanqueo, ráfagas y recarga).
+   - **Render Three.js (`src/game/fpsEngine.ts`)**: consume `get_bot_data()`, `get_events()` y `get_casing_data()` sin asignaciones por frame; detiene `requestAnimationFrame` en `paused`, `gameover`, `settings`, `loading` y suspensión Android (`shouldRunRenderLoop`), limita MSAA/pixelRatio/cadencia de sombras (`1024px` cada 2-3 frames en móvil) y comparte una sola `PointLight` para fogonazos.
+   - **HUD React**: orientado a móvil horizontal (`PlayingHUD.tsx` + `TouchControls.tsx`, con geometría estática de minimapa memoizada), recibe snapshots a ~12 Hz (`emitHudSnapshot`).
 
 4. **Almacenamiento Nativo APK, Canales Alpha (Raw y Release `alpha-latest`), Ciclo de Vida Android y Tauri v2**:
    - `src-tauri/src/lib.rs` expone comandos Rust (`save_dlc_text`, `load_dlc_text`, `save_dlc_bytes`, `load_dlc_bytes`, `delete_dlc_dir`, `get_storage_stats`) bajo `app_data_dir/dlc/` consumidos por `src/game/nativeStorageBridge.ts` (con respaldo `localStorage` + IndexedDB en web).

@@ -12,7 +12,8 @@ Guía operativa para agentes de código que trabajen en **Metropolitano: Operaci
    - `TacticalWorld` (Rust WASM en `rust-engine/src/lib.rs`) es la única fuente de verdad para colisiones, raycasting e IA táctica A* (consumiendo `metropolitanoColliders.json` y soportando parches en vivo mediante `FpsEngine.updateCollidersFromJson`).
 3. **Rendimiento en el bucle 60fps (`src/game/fpsEngine.ts`)**:
    - Evitar asignaciones de objetos `THREE.Vector3`, `Quaternion` o `Euler` dentro de `updateFrame`; reutilizar las constantes scratch (`_vecA`, `_vecB`, `_vecC`, `_quatA`, `_eulerA`).
-   - Mantener la emisión de estado hacia React (`emitHudSnapshot`) limitada (~15 Hz).
+   - Mantener la emisión de estado hacia React (`emitHudSnapshot`) limitada (~12 Hz) y respetar `shouldRunRenderLoop` para detener el bucle `requestAnimationFrame` cuando la app está pausada, en segundo plano o en menús sin visor 3D.
+   - El cielo procedural (`skyAtmosphere.ts`) hornea su `PMREM` al inicio sin asignaciones por frame, y `pbrMaterialEnhancer.ts` calcula UVs/VertexColors una sola vez al cargar los `.glb`.
 4. **Audio y Recursos**:
    - Los sonidos viven en `public/audio/*.ogg` bajo licencia CC0 y se cargan mediante `soundEngine.preloadSounds()`. No introducir dependencias con licencias incompatibles.
 5. **Scripts Lua 5.5**:
